@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - id: matrix
         env:
-          BASELINE_BRANCH: ${{ github.event.repository.default_branch }}
+          BASELINE_BRANCH: perf/retune-limb-kernels
           GH_TOKEN: ${{ github.token }}
           STAGE: ${{ inputs.stage }}
         shell: bash
