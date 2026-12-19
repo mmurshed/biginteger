@@ -200,16 +200,16 @@ fixed width, each subtree can write straight into its slot of the output string.
 \toprule
 operation & BigMath, 1 thread & GMP, 1 thread & default build $\div$ GMP \\
 \midrule
-parse 100\,000 digits & 1.437\,ms & 1.053\,ms & 0.50$\times$ \\
-parse 20\,000\,000 digits & 837.4\,ms & 805.5\,ms & 0.20$\times$ \\
-print 100\,000 digits & 2.880\,ms & 2.346\,ms & 0.46$\times$ \\
-print 20\,000\,000 digits & 2\,352\,ms & 2\,151\,ms & 0.23$\times$ \\
+parse 100\,000 digits & 1.370\,ms & 1.053\,ms & 0.47$\times$ \\
+parse 20\,000\,000 digits & 805.9\,ms & 785.3\,ms & 0.17$\times$ \\
+print 100\,000 digits & 2.413\,ms & 2.303\,ms & 0.41$\times$ \\
+print 20\,000\,000 digits & 2\,205\,ms & 2\,103\,ms & 0.19$\times$ \\
 \bottomrule
 \end{tabular}
 
 \smallskip
-{\footnotesize Warm times from the November 23 M1 Max full run at revision
-\code{ed9a01c}. The last column divides the default BigMath build time
+{\footnotesize Warm times from the December 19 M1 Max full run at revision
+\code{6570414}. The last column divides the default BigMath build time
 (up to eight threads) by its paired single-thread GMP time.}
 \end{center}
 
