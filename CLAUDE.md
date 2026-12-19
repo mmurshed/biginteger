@@ -43,6 +43,8 @@ CI (`.github/workflows/qa.yaml`) runs `nanoclaw-task qa-agent` on PRs against `o
 
 **Schönhage-Strassen.** The experimental Fermat outer FFT is available for 64-bit limbs above the wide CRT limits in fused builds. `BIGMATH_NTT_FERMAT_MIN_COEFFS` is disabled by default. The inner multiply uses the existing dispatcher and folds the full product. Local tests use a 32 GiB M1 Max. Actual crossover and peak RSS above the wide CRT limits await a larger machine. See [the Fermat benchmark](BENCHMARK.md#experimental-fermat-outer-fft).
 
+**Platform profiles.** The thresholds quoted here are the generic defaults. `include/biginteger/build/platform/*.h` overrides them per OS, architecture and compiler, with separate values for `-DBIGMATH_USE_THREADS=0` and, on x86-64, for builds with BMI2. The NTT and Newton division start much later on x86-64. See `docs/PLATFORM_TUNING.md`.
+
 **Division dispatch** (`algorithms/Division.h`; canonical thresholds in `include/biginteger/build/DispatchThresholds.h` with value-identical `#ifndef` fallbacks in `algorithms/Division.h`, snapshotted into `const SizeT` in `src/algorithms/Division.cpp`). 64-bit limbs, re-swept 2026-11-21 on a divisor-length × ratio grid; `nb` = divisor limbs, `δ = na − nb` (quotient has `δ+1` limbs):
 - `nb < 96` (`DIV_BZ_MIN_B`) → `FastDivision` (Knuth Algorithm D; a raw-buffer loop on `LimbKernel::SubMul1` with the Möller–Granlund 3/2 quotient digit; stack workspace up to 192 limbs)
 - `δ ≥ nb` (ratio ≥ 2): `NewtonDivision` when `nb ≥ 1536` (`DIV_NEWTON_MIN_B`), or `nb ≥ 768` at ratio ≥ 3 (`DIV_NEWTON_SKEW_MIN_B` / `_RATIO`); otherwise `BurnikelZieglerDivision`

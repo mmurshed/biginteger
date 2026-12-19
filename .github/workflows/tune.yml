@@ -1,6 +1,6 @@
 name: Tune platform dispatch
 
-run-name: Tune ${{ inputs.stage }} (${{ inputs.mode }}) on ${{ github.ref_name }}
+run-name: Tune ${{ inputs.stage }} (${{ inputs.mode }}, ${{ inputs.cpu }}) on ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
@@ -15,6 +15,11 @@ on:
         type: choice
         default: full
         options: [full, quick, add-sub]
+      cpu:
+        description: Instruction set on x86-64 (release is what the packages use)
+        type: choice
+        default: release
+        options: [release, x86-64-v3]
 
 permissions:
   contents: read
@@ -53,7 +58,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.platforms) }}
     env:
       CXX: ${{ matrix.cxx }}
-      BIGMATH_CPU: ${{ matrix.cpu }}
+      BIGMATH_CPU: ${{ inputs.cpu != 'release' && contains(matrix.key, 'x86_64') && format('-march={0}', inputs.cpu) || matrix.cpu }}
       PLATFORM_KEY: ${{ matrix.key }}
       TUNING_BASELINE_SHA: ${{ needs.plan.outputs.baseline }}
       TUNING_STAGE: ${{ inputs.stage }}

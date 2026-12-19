@@ -175,6 +175,10 @@ namespace
   void TimeDispatch(const char *operation, const char *state, SizeT a, SizeT b, Fn fn)
   {
     vector<double> elapsed;
+    // Workers that still spin after the previous case slow this one down on a
+    // machine with few cores, so every case starts with the pool parked.
+    do { this_thread::sleep_for(chrono::milliseconds(2)); } while (ParallelWarm());
+    for (int warmup = 0; warmup < 3; ++warmup) sink += fn();
     for (int sample = 0; sample < 9; ++sample)
     {
       if (string_view(state) == "parked")
@@ -200,7 +204,8 @@ namespace
              {1501, 1501}, {1981, 1981}, {2129, 2129}, {2461, 2461},
              {2639, 2639}, {2949, 2949}, {3973, 3973}, {4219, 4219}, {6173, 6173},
              {703, 23}, {859, 29}, {1631, 37}, {2101, 73}, {1337, 119},
-             {3007, 359}, {4817, 1221}})
+             {3007, 359}, {4817, 1221}, {9000, 9000}, {15000, 15000},
+             {12000, 300}, {12000, 700}, {20000, 500}, {20000, 2500}})
     {
       const auto a = RandomNumber(aSize, gen), b = RandomNumber(bSize, gen);
       if (Multiply(a, b, base) != ClassicMultiplication::Multiply(a, b, base))
@@ -233,12 +238,18 @@ namespace
              {"div-balanced", 2042, 1021}, {"div-balanced", 2894, 1447},
              {"div-balanced", 3154, 1577}, {"div-balanced", 3622, 1811},
              {"div-balanced", 4502, 2251}, {"div-balanced", 6298, 3149},
+             {"div-balanced", 13000, 6500}, {"div-balanced", 18000, 9000},
+             {"div-balanced", 28000, 14000}, {"div-balanced", 44000, 22000},
              {"div-skew", 1653, 551}, {"div-skew", 2217, 739}, {"div-skew", 2397, 799},
              {"div-skew", 2865, 955}, {"div-skew", 3459, 1153},
+             {"div-skew", 6000, 2000}, {"div-skew", 10500, 3500},
+             {"div-skew", 18000, 6000}, {"div-skew", 30000, 10000},
              {"div-near2", 4489, 2565}, {"div-near2", 5249, 2999},
              {"div-near2", 5557, 3175}, {"div-near2", 6533, 3733},
+             {"div-near2", 10500, 6000}, {"div-near2", 15750, 9000}, {"div-near2", 24500, 14000},
              {"div-short", 8028, 6021}, {"div-short", 11996, 8997},
-             {"div-short", 12812, 9609}, {"div-short", 14212, 10659}})
+             {"div-short", 12812, 9609}, {"div-short", 14212, 10659},
+             {"div-short", 24000, 18000}, {"div-short", 36000, 27000}})
     {
       const auto a = RandomNumber(aSize, gen), b = RandomNumber(bSize, gen);
       if (DivideAndRemainder(a, b, base) != FastDivision::DivideAndRemainder(a, b, base))
@@ -466,8 +477,9 @@ namespace
     using QR = pair<vector<DataT>, vector<DataT>>;
     using Kernel = QR (*)(const vector<DataT>&, const vector<DataT>&, BaseT, bool);
     auto sweep = [&](const char *band, SizeT &floor, SizeT aFactor, SizeT bFactor,
-                     SizeT denominator, vector<SizeT> sizes, Kernel incumbent, Kernel challenger) {
+                     SizeT denominator, vector<SizeT> sizes, vector<SizeT> larger, Kernel incumbent, Kernel challenger) {
       if (full) {
+        sizes.insert(sizes.end(), larger.begin(), larger.end());
         const auto grid = sizes;
         for (size_t i = 1; i < grid.size(); ++i)
           sizes.push_back((grid[i - 1] + grid[i]) / 2 + 1);
@@ -486,16 +498,26 @@ namespace
         cross.Observe(size, before, after);
         cout << band << ',' << a.size() << ',' << b.size() << ',' << before << ',' << after << '\n';
       }
-      if (cross.first) floor = cross.first;
+      if (cross.first) {
+        floor = cross.first;
+      } else {
+        // Keeping the old floor here would hide that the challenger lost at every size above it.
+        floor = max(floor, sizes.back() + 1);
+        cout << band << ": no crossover up to " << sizes.back() << '\n';
+      }
     };
     Kernel bz = BurnikelZieglerDivision::DivideAndRemainder;
     Kernel newton = NewtonDivision::DivideAndRemainder;
-    sweep("bz", s.divBz, 2, 1, 1, {32,48,64,96,128,160,192,256}, FastDivision::DivideAndRemainder, bz);
-    sweep("newton", s.divNewton, 2, 1, 1, {512,768,1024,1280,1536,1792,2048,3072}, bz, newton);
-    sweep("skew", s.divSkew, BIGMATH_DIV_NEWTON_SKEW_RATIO, 1, 1, {384,512,640,768,896,1024,1536}, bz, newton);
-    sweep("near2", s.divNear2, 7, 4, 4, {1024,1536,2048,2560,3072,3584,4096}, bz, newton);
+    sweep("bz", s.divBz, 2, 1, 1, {32,48,64,96,128,160,192,256}, {}, FastDivision::DivideAndRemainder, bz);
+    sweep("newton", s.divNewton, 2, 1, 1, {512,768,1024,1280,1536,1792,2048,3072},
+          {4096,6144,8192,12288,16384,24576,32768}, bz, newton);
+    sweep("skew", s.divSkew, BIGMATH_DIV_NEWTON_SKEW_RATIO, 1, 1, {384,512,640,768,896,1024,1536},
+          {2048,3072,4096,6144,8192,12288,16384}, bz, newton);
+    sweep("near2", s.divNear2, 7, 4, 4, {1024,1536,2048,2560,3072,3584,4096},
+          {6144,8192,12288,16384,24576,32768}, bz, newton);
     // Here the independent variable is the quotient length (dividend - divisor).
-    sweep("short", s.divQuotient, 4, 3, 1, {512,1024,1536,2048,2560,3072,4096}, bz,
+    sweep("short", s.divQuotient, 4, 3, 1, {512,1024,1536,2048,2560,3072,4096},
+          {6144,8192,12288,16384}, bz,
           QuotientSizedDivision::DivideAndRemainder);
   }
 #else

@@ -19,7 +19,7 @@ candidate_commit="${GITHUB_SHA:-$(git rev-parse HEAD)}"
     echo "candidate_commit=$candidate_commit"
     echo "stage=$TUNING_STAGE"
     echo "mode=$TUNING_MODE"
-    echo "release_cpu_flags=$BIGMATH_CPU"
+    echo "cpu_flags=$BIGMATH_CPU"
     uname -a
     "$CXX" --version
     case "$PLATFORM_KEY" in
