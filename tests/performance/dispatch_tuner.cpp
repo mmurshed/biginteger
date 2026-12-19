@@ -175,6 +175,10 @@ namespace
   void TimeDispatch(const char *operation, const char *state, SizeT a, SizeT b, Fn fn)
   {
     vector<double> elapsed;
+    // Workers that still spin after the previous case slow this one down on a
+    // machine with few cores, so every case starts with the pool parked.
+    do { this_thread::sleep_for(chrono::milliseconds(2)); } while (ParallelWarm());
+    for (int warmup = 0; warmup < 3; ++warmup) sink += fn();
     for (int sample = 0; sample < 9; ++sample)
     {
       if (string_view(state) == "parked")
