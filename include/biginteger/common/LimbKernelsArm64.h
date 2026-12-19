@@ -174,12 +174,14 @@ namespace BigMath
         return high;
       }
 
-      // r[0..n) += a[0..n) * b. Returns the carry limb. Each block forms its four
+      // r[0..n) += a[0..n) * b. Returns the carry limb. Each block forms its eight
       // limbs of the product along one chain, then works them into r along another.
+      // The carry of the second stays out of the first, so that the next block's
+      // product need not wait for it.
       static inline DataT AddMul1(DataT *r, const DataT *a, SizeT n, DataT b)
       {
-        std::size_t blocks = n / 4, singles = n % 4;
-        DataT high = 0, t0, t1, t2, t3, h0, h1, h2, h3;
+        std::size_t blocks = n / 8, singles = n % 4;
+        DataT high = 0, c = 0, t0, t1, t2, t3, t4, t5, t6, t7, h0, h1, h2, h3;
         __asm__ __volatile__(
           "cbz %[blocks], 2f\n"
           "1:\n\t"
@@ -197,19 +199,70 @@ namespace BigMath
           "adcs %[t1], %[t1], %[h0]\n\t"
           "adcs %[t2], %[t2], %[h1]\n\t"
           "adcs %[t3], %[t3], %[h2]\n\t"
+          "mov %[high], %[h3]\n\t"
+          "ldp %[t4], %[t5], [%[a]], #16\n\t"
+          "ldp %[t6], %[t7], [%[a]], #16\n\t"
+          "umulh %[h0], %[t4], %[m]\n\t"
+          "mul %[t4], %[t4], %[m]\n\t"
+          "umulh %[h1], %[t5], %[m]\n\t"
+          "mul %[t5], %[t5], %[m]\n\t"
+          "umulh %[h2], %[t6], %[m]\n\t"
+          "mul %[t6], %[t6], %[m]\n\t"
+          "umulh %[h3], %[t7], %[m]\n\t"
+          "mul %[t7], %[t7], %[m]\n\t"
+          "adcs %[t4], %[t4], %[high]\n\t"
+          "adcs %[t5], %[t5], %[h0]\n\t"
+          "adcs %[t6], %[t6], %[h1]\n\t"
+          "adcs %[t7], %[t7], %[h2]\n\t"
           "adc %[high], %[h3], xzr\n\t"
+          "cmp %[c], #1\n\t"
           "ldp %[h0], %[h1], [%[r]]\n\t"
-          "ldp %[h2], %[h3], [%[r], #16]\n\t"
-          "adds %[h0], %[h0], %[t0]\n\t"
+          "adcs %[h0], %[h0], %[t0]\n\t"
           "adcs %[h1], %[h1], %[t1]\n\t"
+          "stp %[h0], %[h1], [%[r]], #16\n\t"
+          "ldp %[h2], %[h3], [%[r]]\n\t"
           "adcs %[h2], %[h2], %[t2]\n\t"
           "adcs %[h3], %[h3], %[t3]\n\t"
+          "stp %[h2], %[h3], [%[r]], #16\n\t"
+          "ldp %[h0], %[h1], [%[r]]\n\t"
+          "adcs %[h0], %[h0], %[t4]\n\t"
+          "adcs %[h1], %[h1], %[t5]\n\t"
           "stp %[h0], %[h1], [%[r]], #16\n\t"
+          "ldp %[h2], %[h3], [%[r]]\n\t"
+          "adcs %[h2], %[h2], %[t6]\n\t"
+          "adcs %[h3], %[h3], %[t7]\n\t"
+          "stp %[h2], %[h3], [%[r]], #16\n\t"
+          "cset %[c], cs\n\t"
+          "sub %[blocks], %[blocks], #1\n\t"
+          "cbnz %[blocks], 1b\n\t"
+          "add %[high], %[high], %[c]\n" // cannot overflow: the limb is below 2^64
+          "2:\n\t"
+          "tbz %[n], #2, 5f\n\t"
+          "ldp %[t0], %[t1], [%[a]], #16\n\t"
+          "ldp %[t2], %[t3], [%[a]], #16\n\t"
+          "umulh %[h0], %[t0], %[m]\n\t"
+          "mul %[t0], %[t0], %[m]\n\t"
+          "umulh %[h1], %[t1], %[m]\n\t"
+          "mul %[t1], %[t1], %[m]\n\t"
+          "umulh %[h2], %[t2], %[m]\n\t"
+          "mul %[t2], %[t2], %[m]\n\t"
+          "umulh %[h3], %[t3], %[m]\n\t"
+          "mul %[t3], %[t3], %[m]\n\t"
+          "adds %[t0], %[t0], %[high]\n\t"
+          "adcs %[t1], %[t1], %[h0]\n\t"
+          "adcs %[t2], %[t2], %[h1]\n\t"
+          "adcs %[t3], %[t3], %[h2]\n\t"
+          "adc %[high], %[h3], xzr\n\t"
+          "ldp %[h0], %[h1], [%[r]]\n\t"
+          "adds %[h0], %[h0], %[t0]\n\t"
+          "adcs %[h1], %[h1], %[t1]\n\t"
+          "stp %[h0], %[h1], [%[r]], #16\n\t"
+          "ldp %[h2], %[h3], [%[r]]\n\t"
+          "adcs %[h2], %[h2], %[t2]\n\t"
+          "adcs %[h3], %[h3], %[t3]\n\t"
           "stp %[h2], %[h3], [%[r]], #16\n\t"
           "adc %[high], %[high], xzr\n\t"
-          "sub %[blocks], %[blocks], #1\n\t"
-          "cbnz %[blocks], 1b\n"
-          "2:\n\t"
+          "5:\n\t"
           "cbz %[singles], 4f\n"
           "3:\n\t"
           "ldr %[t0], [%[a]], #8\n\t"
@@ -224,20 +277,23 @@ namespace BigMath
           "sub %[singles], %[singles], #1\n\t"
           "cbnz %[singles], 3b\n"
           "4:"
-          : [high] "+&r"(high), [r] "+&r"(r), [a] "+&r"(a), [blocks] "+&r"(blocks), [singles] "+&r"(singles),
+          : [high] "+&r"(high), [c] "+&r"(c), [r] "+&r"(r), [a] "+&r"(a), [blocks] "+&r"(blocks), [singles] "+&r"(singles),
             [t0] "=&r"(t0), [t1] "=&r"(t1), [t2] "=&r"(t2), [t3] "=&r"(t3),
+            [t4] "=&r"(t4), [t5] "=&r"(t5), [t6] "=&r"(t6), [t7] "=&r"(t7),
             [h0] "=&r"(h0), [h1] "=&r"(h1), [h2] "=&r"(h2), [h3] "=&r"(h3)
-          : [m] "r"(b)
+          : [m] "r"(b), [n] "r"((std::size_t)n)
           : "cc", "memory");
         return high;
       }
 
-      // r[0..n) -= a[0..n) * b. Returns the borrow limb. Each block forms its four
+      // r[0..n) -= a[0..n) * b. Returns the borrow limb. Each block forms its eight
       // limbs of the product along one chain, then works them into r along another.
+      // The borrow of the second stays out of the first, so that the next block's
+      // product need not wait for it.
       static inline DataT SubMul1(DataT *r, const DataT *a, SizeT n, DataT b)
       {
-        std::size_t blocks = n / 4, singles = n % 4;
-        DataT high = 0, t0, t1, t2, t3, h0, h1, h2, h3;
+        std::size_t blocks = n / 8, singles = n % 4;
+        DataT high = 0, c = 0, t0, t1, t2, t3, t4, t5, t6, t7, h0, h1, h2, h3;
         __asm__ __volatile__(
           "cbz %[blocks], 2f\n"
           "1:\n\t"
@@ -255,19 +311,70 @@ namespace BigMath
           "adcs %[t1], %[t1], %[h0]\n\t"
           "adcs %[t2], %[t2], %[h1]\n\t"
           "adcs %[t3], %[t3], %[h2]\n\t"
+          "mov %[high], %[h3]\n\t"
+          "ldp %[t4], %[t5], [%[a]], #16\n\t"
+          "ldp %[t6], %[t7], [%[a]], #16\n\t"
+          "umulh %[h0], %[t4], %[m]\n\t"
+          "mul %[t4], %[t4], %[m]\n\t"
+          "umulh %[h1], %[t5], %[m]\n\t"
+          "mul %[t5], %[t5], %[m]\n\t"
+          "umulh %[h2], %[t6], %[m]\n\t"
+          "mul %[t6], %[t6], %[m]\n\t"
+          "umulh %[h3], %[t7], %[m]\n\t"
+          "mul %[t7], %[t7], %[m]\n\t"
+          "adcs %[t4], %[t4], %[high]\n\t"
+          "adcs %[t5], %[t5], %[h0]\n\t"
+          "adcs %[t6], %[t6], %[h1]\n\t"
+          "adcs %[t7], %[t7], %[h2]\n\t"
           "adc %[high], %[h3], xzr\n\t"
+          "cmp xzr, %[c]\n\t"
           "ldp %[h0], %[h1], [%[r]]\n\t"
-          "ldp %[h2], %[h3], [%[r], #16]\n\t"
-          "subs %[h0], %[h0], %[t0]\n\t"
+          "sbcs %[h0], %[h0], %[t0]\n\t"
           "sbcs %[h1], %[h1], %[t1]\n\t"
+          "stp %[h0], %[h1], [%[r]], #16\n\t"
+          "ldp %[h2], %[h3], [%[r]]\n\t"
           "sbcs %[h2], %[h2], %[t2]\n\t"
           "sbcs %[h3], %[h3], %[t3]\n\t"
+          "stp %[h2], %[h3], [%[r]], #16\n\t"
+          "ldp %[h0], %[h1], [%[r]]\n\t"
+          "sbcs %[h0], %[h0], %[t4]\n\t"
+          "sbcs %[h1], %[h1], %[t5]\n\t"
           "stp %[h0], %[h1], [%[r]], #16\n\t"
+          "ldp %[h2], %[h3], [%[r]]\n\t"
+          "sbcs %[h2], %[h2], %[t6]\n\t"
+          "sbcs %[h3], %[h3], %[t7]\n\t"
+          "stp %[h2], %[h3], [%[r]], #16\n\t"
+          "cset %[c], cc\n\t"
+          "sub %[blocks], %[blocks], #1\n\t"
+          "cbnz %[blocks], 1b\n\t"
+          "add %[high], %[high], %[c]\n" // cannot overflow: the limb is below 2^64
+          "2:\n\t"
+          "tbz %[n], #2, 5f\n\t"
+          "ldp %[t0], %[t1], [%[a]], #16\n\t"
+          "ldp %[t2], %[t3], [%[a]], #16\n\t"
+          "umulh %[h0], %[t0], %[m]\n\t"
+          "mul %[t0], %[t0], %[m]\n\t"
+          "umulh %[h1], %[t1], %[m]\n\t"
+          "mul %[t1], %[t1], %[m]\n\t"
+          "umulh %[h2], %[t2], %[m]\n\t"
+          "mul %[t2], %[t2], %[m]\n\t"
+          "umulh %[h3], %[t3], %[m]\n\t"
+          "mul %[t3], %[t3], %[m]\n\t"
+          "adds %[t0], %[t0], %[high]\n\t"
+          "adcs %[t1], %[t1], %[h0]\n\t"
+          "adcs %[t2], %[t2], %[h1]\n\t"
+          "adcs %[t3], %[t3], %[h2]\n\t"
+          "adc %[high], %[h3], xzr\n\t"
+          "ldp %[h0], %[h1], [%[r]]\n\t"
+          "subs %[h0], %[h0], %[t0]\n\t"
+          "sbcs %[h1], %[h1], %[t1]\n\t"
+          "stp %[h0], %[h1], [%[r]], #16\n\t"
+          "ldp %[h2], %[h3], [%[r]]\n\t"
+          "sbcs %[h2], %[h2], %[t2]\n\t"
+          "sbcs %[h3], %[h3], %[t3]\n\t"
           "stp %[h2], %[h3], [%[r]], #16\n\t"
           "cinc %[high], %[high], cc\n\t"
-          "sub %[blocks], %[blocks], #1\n\t"
-          "cbnz %[blocks], 1b\n"
-          "2:\n\t"
+          "5:\n\t"
           "cbz %[singles], 4f\n"
           "3:\n\t"
           "ldr %[t0], [%[a]], #8\n\t"
@@ -282,10 +389,11 @@ namespace BigMath
           "sub %[singles], %[singles], #1\n\t"
           "cbnz %[singles], 3b\n"
           "4:"
-          : [high] "+&r"(high), [r] "+&r"(r), [a] "+&r"(a), [blocks] "+&r"(blocks), [singles] "+&r"(singles),
+          : [high] "+&r"(high), [c] "+&r"(c), [r] "+&r"(r), [a] "+&r"(a), [blocks] "+&r"(blocks), [singles] "+&r"(singles),
             [t0] "=&r"(t0), [t1] "=&r"(t1), [t2] "=&r"(t2), [t3] "=&r"(t3),
+            [t4] "=&r"(t4), [t5] "=&r"(t5), [t6] "=&r"(t6), [t7] "=&r"(t7),
             [h0] "=&r"(h0), [h1] "=&r"(h1), [h2] "=&r"(h2), [h3] "=&r"(h3)
-          : [m] "r"(b)
+          : [m] "r"(b), [n] "r"((std::size_t)n)
           : "cc", "memory");
         return high;
       }
