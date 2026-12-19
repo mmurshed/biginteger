@@ -250,7 +250,7 @@ Warm wall-clock times for `ed9a01c` from the November 23, 2026 Apple M1 Max run.
 | ToString | 100,000 | 2.88 | 2.346 | 1.23× | 0.46× |
 | ToString | 20,000,000 | 2,352 | 2,151 | 1.09× | 0.23× |
 
-Opt-out flags (`-DBIGMATH_USE_THREADS=0` / `-DBIGMATH_NTT_CRT=0` / `-DBIGMATH_LIMB_64=0`) revert any subset of the defaults — useful for embedded targets, header-only-strict consumers, or A/B comparison.
+Opt-out flags (`-DBIGMATH_USE_THREADS=0` / `-DBIGMATH_NTT_CRT=0` / `-DBIGMATH_LIMB_64=0` / `-DBIGMATH_X86_ASM=0` / `-DBIGMATH_ARM64_ASM=0`) revert any subset of the defaults — useful for embedded targets, header-only-strict consumers, or A/B comparison.
 
 ## License
 

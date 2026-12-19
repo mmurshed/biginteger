@@ -242,6 +242,40 @@ REGISTER_TEST(LimbKernels, SubMul1MatchesReference)
         }
 }
 
+// GCC deletes an asm statement whose outputs are unused unless it is volatile,
+// so a kernel called only for what it writes must still write it.
+REGISTER_TEST(LimbKernels, IgnoredCarryStillWrites)
+{
+  std::mt19937_64 gen(0x16D0CAULL);
+  for (SizeT n = 1; n <= 13; ++n)
+  {
+    const auto a = Pattern(n, 0, gen), b = Pattern(n, 0, gen);
+    const DataT m = gen();
+    std::vector<DataT> ref(n), got(n);
+
+    RefAdd(ref, a, b, 0);
+    LimbKernel::AddN(got.data(), a.data(), b.data(), n);
+    ASSERT_TRUE(ref == got);
+
+    RefSub(ref, a, b, 0);
+    LimbKernel::SubN(got.data(), a.data(), b.data(), n);
+    ASSERT_TRUE(ref == got);
+
+    ref.assign(n, 0);
+    RefAddMul1(ref, a, m);
+    LimbKernel::Mul1(got.data(), a.data(), n, m);
+    ASSERT_TRUE(ref == got);
+
+    ref = got = b;
+    RefAddMul1(ref, a, m);
+    LimbKernel::AddMul1(got.data(), a.data(), n, m);
+    ASSERT_TRUE(ref == got);
+
+    LimbKernel::SubMul1(got.data(), a.data(), n, m);
+    ASSERT_TRUE(b == got);
+  }
+}
+
 REGISTER_TEST(LimbKernels, ShiftsMatchReference)
 {
   std::mt19937_64 gen(0x5A1F7ULL);
