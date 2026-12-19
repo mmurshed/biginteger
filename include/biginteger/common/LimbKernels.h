@@ -27,8 +27,14 @@
  *
  * Measured on the same core: addmul_1 1.64-1.76 cycles/limb, add_n 1.1-1.7,
  * schoolbook n x n 1.5-1.77x faster — within 1.14-1.28x of GMP's hand-written
- * assembly basecase. No assembly here: the carry builtins compile to
- * adds/adcs on aarch64 and add/adc on x86-64.
+ * assembly basecase.
+ *
+ * The five chains (AddN, SubN, Mul1, AddMul1, SubMul1) are inline assembly on
+ * x86-64 (LimbKernelsX86.h) and AArch64 (LimbKernelsArm64.h), where the carry
+ * stays in the flag between blocks too. The loops in this file serve every
+ * other target, operands below four limbs on AArch64, and the fixed-width rows
+ * of MulBasecase, which the compiler unrolls whole. -DBIGMATH_X86_ASM=0 and
+ * -DBIGMATH_ARM64_ASM=0 select the loops throughout.
  *
  * All kernels require true 64-bit limbs. The legacy 32-in-64 layout
  * (BIGMATH_LIMB_64=0) keeps its own loops.
@@ -52,6 +58,9 @@
 #define BIGMATH_CARRY_X86 1
 #include <immintrin.h>
 #endif
+
+#include "LimbKernelsArm64.h"
+#include "LimbKernelsX86.h"
 
 namespace BigMath
 {
@@ -103,6 +112,12 @@ namespace BigMath
     // a and/or b exactly (same start).
     static inline DataT AddN(DataT *r, const DataT *a, const DataT *b, SizeT n, DataT carry = 0)
     {
+#if BIGMATH_X86_ASM
+      return X86::AddN(r, a, b, n, carry);
+#else
+#if BIGMATH_ARM64_ASM
+      if (n >= 4) return Arm64::AddN(r, a, b, n, carry);
+#endif
       SizeT i = 0;
       for (; i + 4 <= n; i += 4)
       {
@@ -114,12 +129,19 @@ namespace BigMath
       for (; i < n; ++i)
         r[i] = Adc(a[i], b[i], carry, carry);
       return carry;
+#endif
     }
 
     // r[0..n) = a[0..n) - b[0..n) - borrow. Returns the borrow out. r may
     // alias a and/or b exactly.
     static inline DataT SubN(DataT *r, const DataT *a, const DataT *b, SizeT n, DataT borrow = 0)
     {
+#if BIGMATH_X86_ASM
+      return X86::SubN(r, a, b, n, borrow);
+#else
+#if BIGMATH_ARM64_ASM
+      if (n >= 4) return Arm64::SubN(r, a, b, n, borrow);
+#endif
       SizeT i = 0;
       for (; i + 4 <= n; i += 4)
       {
@@ -131,6 +153,7 @@ namespace BigMath
       for (; i < n; ++i)
         r[i] = Sbb(a[i], b[i], borrow, borrow);
       return borrow;
+#endif
     }
 
     // r[0..n) = a[0..n) + carry. Returns the carry out. Copies the tail once
@@ -203,8 +226,8 @@ namespace BigMath
       return SubBorrow(dest + shared, dest + shared, destLen - shared, borrow);
     }
 
-    // r[0..n) = a[0..n) * b. Returns the high limb. r may alias a exactly.
-    static inline DataT Mul1(DataT *r, const DataT *a, SizeT n, DataT b)
+    // The portable loop behind Mul1.
+    static inline DataT Mul1Loop(DataT *r, const DataT *a, SizeT n, DataT b)
     {
       DataT high = 0; // high half of the previous product, plus its carry
       SizeT j = 0;
@@ -230,8 +253,21 @@ namespace BigMath
       return high;
     }
 
-    // r[0..n) += a[0..n) * b. Returns the carry limb. r must not overlap a.
-    static inline DataT AddMul1(DataT *r, const DataT *a, SizeT n, DataT b)
+    // r[0..n) = a[0..n) * b. Returns the high limb. r may alias a exactly.
+    static inline DataT Mul1(DataT *r, const DataT *a, SizeT n, DataT b)
+    {
+#if BIGMATH_X86_ASM_MULX
+      return X86::Mul1(r, a, n, b);
+#else
+#if BIGMATH_ARM64_ASM
+      if (n >= 4) return Arm64::Mul1(r, a, n, b);
+#endif
+      return Mul1Loop(r, a, n, b);
+#endif
+    }
+
+    // The portable loop behind AddMul1.
+    static inline DataT AddMul1Loop(DataT *r, const DataT *a, SizeT n, DataT b)
     {
       DataT high = 0;   // chain A: high half of the previous product (+ its carry)
       DataT carryR = 0; // chain B: carry of the accumulation into r
@@ -267,12 +303,31 @@ namespace BigMath
       return high + carryR;
     }
 
+    // r[0..n) += a[0..n) * b. Returns the carry limb. r must not overlap a.
+    static inline DataT AddMul1(DataT *r, const DataT *a, SizeT n, DataT b)
+    {
+#if BIGMATH_X86_ASM_MULX
+      return X86::AddMul1(r, a, n, b);
+#else
+#if BIGMATH_ARM64_ASM
+      if (n >= 4) return Arm64::AddMul1(r, a, n, b);
+#endif
+      return AddMul1Loop(r, a, n, b);
+#endif
+    }
+
     // r[0..n) -= a[0..n) * b. Returns the borrow limb (what must still be
     // subtracted from r[n]). r must not overlap a. Same two-chain shape as
     // AddMul1: the products are formed along an add chain, then subtracted
     // from r along a borrow chain — no data-dependent branch per limb.
     static inline DataT SubMul1(DataT *r, const DataT *a, SizeT n, DataT b)
     {
+#if BIGMATH_X86_ASM_MULX
+      return X86::SubMul1(r, a, n, b);
+#else
+#if BIGMATH_ARM64_ASM
+      if (n >= 4) return Arm64::SubMul1(r, a, n, b);
+#endif
       DataT high = 0;    // chain A: high half of the previous product (+ its carry)
       DataT borrowR = 0; // chain B: borrow of the subtraction from r
       SizeT j = 0;
@@ -303,6 +358,7 @@ namespace BigMath
       }
       // a*b < B^(n+1) and r < B^n, so the borrow limb high + borrowR <= B - 1.
       return high + borrowR;
+#endif
     }
 
     // r[0..n) = a[0..n) << count, 0 < count < 64. Returns the bits shifted
@@ -342,12 +398,13 @@ namespace BigMath
 
     // A fixed row width lets the compiler schedule the carry chains across
     // the whole schoolbook leaf and eliminate the loop and remainder tests.
+    // That beats the assembly, whose loops it cannot unroll.
     template <SizeT Width>
     static inline void MulFixedRows(DataT *r, const DataT *a, const DataT *b, SizeT lb)
     {
-      r[Width] = Mul1(r, a, Width, b[0]);
+      r[Width] = Mul1Loop(r, a, Width, b[0]);
       for (SizeT i = 1; i < lb; ++i)
-        r[Width + i] = AddMul1(r + i, a, Width, b[i]);
+        r[Width + i] = AddMul1Loop(r + i, a, Width, b[i]);
     }
 
     // r[0..la+lb) = a[0..la) * b[0..lb), schoolbook. la, lb >= 1. r must not
