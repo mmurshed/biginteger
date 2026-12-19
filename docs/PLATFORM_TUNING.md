@@ -19,6 +19,11 @@ gh run list --workflow tune.yml --limit 5
 gh run download RUN_ID --pattern 'survey-*' --dir survey
 ```
 
+The packages run on any x86-64 processor, so by default the workflow builds
+without BMI2 and AVX2. The assembly multiply rows need BMI2, and the compiler
+can only vectorize loops for AVX2 when it may use it. Add `-f cpu=x86-64-v3` to either stage to measure builds that have them.
+A profile header can keep separate values for the two with `#ifdef __BMI2__`.
+
 Each `survey-<platform>` artifact contains three sweeps (`survey-*.log`), the
 suggested headers from each sweep (`survey-*.h`), the profile used for the build,
 and compiler, runner, and commit metadata. Times in the survey are in

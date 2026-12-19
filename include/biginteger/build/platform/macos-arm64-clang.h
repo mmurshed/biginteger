@@ -1,15 +1,59 @@
 #pragma once
-// Survey run 44997161065; retain the cold-square crossover supported by local and CI comparisons.
+// Apple M1 Max, swept 2026-12-19 with the AArch64 limb kernels in place, then
+// checked through the dispatcher against the previous profile. Builds without
+// threads have their own floors, because the NTT has no parallel speedup there.
 #if BIGMATH_LIMB_64 == 1
-#ifndef BIGMATH_NTT_SQUARE_COLD_THRESHOLD
-#define BIGMATH_NTT_SQUARE_COLD_THRESHOLD 512
+// Karatsuba beats schoolbook by 7 to 17% from 25 x 25.
+#ifndef BIGMATH_CLASSIC_MULTIPLICATION_THRESHOLD
+#define BIGMATH_CLASSIC_MULTIPLICATION_THRESHOLD 48
 #endif
-// One-thread equal-length products on M1 Max still favor recursive
-// multiplication beyond the parked pool's 512-limb crossover.
-#ifndef BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS
-#define BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS 704
-#endif
+// Divide and conquer beats schoolbook division by 4 to 10% from 64 limbs.
 #ifndef BIGMATH_DIV_BZ_MIN_B
-#define BIGMATH_DIV_BZ_MIN_B 81
+#define BIGMATH_DIV_BZ_MIN_B 64
+#endif
+#ifndef BIGMATH_DC_DIV_THRESHOLD
+#define BIGMATH_DC_DIV_THRESHOLD 48
+#endif
+#if BIGMATH_USE_THREADS
+#ifndef BIGMATH_NTT_MULTIPLICATION_THRESHOLD
+#define BIGMATH_NTT_MULTIPLICATION_THRESHOLD 704
+#endif
+#ifndef BIGMATH_NTT_SQUARE_THRESHOLD
+#define BIGMATH_NTT_SQUARE_THRESHOLD 416
+#endif
+#ifndef BIGMATH_NTT_SQUARE_COLD_THRESHOLD
+#define BIGMATH_NTT_SQUARE_COLD_THRESHOLD 704
+#endif
+#ifndef BIGMATH_DIV_NEWTON_MIN_B
+#define BIGMATH_DIV_NEWTON_MIN_B 1408
+#endif
+#ifndef BIGMATH_DIV_NEWTON_NEAR2_MIN_B
+#define BIGMATH_DIV_NEWTON_NEAR2_MIN_B 2816
+#endif
+#else
+// Newton division is uneven in size: it slows down just past each power of
+// two. These floors sit where it stops losing on average, so some shorter
+// divisors that Newton would win go to divide and conquer.
+#ifndef BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS
+#define BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS 768
+#endif
+#ifndef BIGMATH_NTT_COLD_AREA_THRESHOLD
+#define BIGMATH_NTT_COLD_AREA_THRESHOLD 589824
+#endif
+#ifndef BIGMATH_NTT_SQUARE_COLD_THRESHOLD
+#define BIGMATH_NTT_SQUARE_COLD_THRESHOLD 768
+#endif
+#ifndef BIGMATH_DIV_NEWTON_MIN_B
+#define BIGMATH_DIV_NEWTON_MIN_B 10240
+#endif
+#ifndef BIGMATH_DIV_NEWTON_SKEW_MIN_B
+#define BIGMATH_DIV_NEWTON_SKEW_MIN_B 2560
+#endif
+#ifndef BIGMATH_DIV_NEWTON_NEAR2_MIN_B
+#define BIGMATH_DIV_NEWTON_NEAR2_MIN_B 40000
+#endif
+#ifndef BIGMATH_DIV_QSIZED_MIN_QUOTIENT
+#define BIGMATH_DIV_QSIZED_MIN_QUOTIENT 10240
+#endif
 #endif
 #endif
