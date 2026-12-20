@@ -66,6 +66,15 @@ if(DEFINED BIGMATH_PROFILE_HEADER)
     target_compile_definitions(bigmath PUBLIC BIGMATH_PACKAGED_PLATFORM)
 endif()
 
+# Floating-point AVX2/FMA transform product (x86-64 with AVX2+FMA only).
+# Its exact-error products need the multiply rounded on its own.
+option(BIGMATH_AVX2_NTT "Use the AVX2/FMA floating-point NTT product where the target supports it" ON)
+if(NOT BIGMATH_AVX2_NTT)
+    target_compile_definitions(bigmath PUBLIC BIGMATH_AVX2_NTT=0)
+endif()
+set_source_files_properties(src/algorithms/multiplication/NTTMultiplicationAvx2.cpp
+    PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+
 # Shared library variant (optional; mirrors object code).
 if(BIGMATH_BUILD_SHARED)
     add_library(bigmath_shared SHARED ${BIGMATH_SOURCES} ${BIGMATH_HEADERS})

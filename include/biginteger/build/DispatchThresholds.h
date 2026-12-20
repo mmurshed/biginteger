@@ -239,6 +239,25 @@
 #define BIGMATH_SQR_TOOM3_THRESHOLD 160
 #endif
 
+// AVX2/FMA floating-point NTT (algorithms/multiplication/NTTMultiplicationAvx2.h),
+// active only on x86-64 builds with AVX2 and FMA and 64-bit limbs. A product
+// takes it when the shorter operand has at least THRESHOLD limbs, or at least
+// LOPSIDED_THRESHOLD when it is at most half the longer (rounded up); a square
+// from SQUARE_THRESHOLD limbs. Products of THREADED_MIN terms and more run on
+// the pool. Initial values, to be retuned on x86 hardware.
+#ifndef BIGMATH_AVX2_NTT_THRESHOLD
+#define BIGMATH_AVX2_NTT_THRESHOLD 200
+#endif
+#ifndef BIGMATH_AVX2_NTT_LOPSIDED_THRESHOLD
+#define BIGMATH_AVX2_NTT_LOPSIDED_THRESHOLD 80
+#endif
+#ifndef BIGMATH_AVX2_NTT_SQUARE_THRESHOLD
+#define BIGMATH_AVX2_NTT_SQUARE_THRESHOLD 200
+#endif
+#ifndef BIGMATH_AVX2_NTT_THREADED_MIN
+#define BIGMATH_AVX2_NTT_THREADED_MIN 2400
+#endif
+
 #ifndef BIGMATH_NTT_SQUARE_THRESHOLD
 #if BIGMATH_LIMB_64
 #define BIGMATH_NTT_SQUARE_THRESHOLD 352
