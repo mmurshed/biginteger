@@ -541,6 +541,8 @@ python3 docs/images/make_platform_tuning_plots.py
 
 This benchmark compares the previous implementation of `a == b` (`a.CompareTo(b) == 0`) with the specialized equality operator in the same Release binary. The Apple M1 Max ran Apple Clang 21 with the default 64-bit limbs. Each timing is the median of nine warm batches on the same two operands. The harness calibrates repetitions separately for each predicate, alternates their measurement order, and checks the result of every batch. Construction and copying are outside the timer. Nanosecond-scale timings include an indirect function call. [CSV for 1, 4, 1,000 and 1,000,000 limbs](docs/benchmarks/2026-11-21-equality-m1-max.csv)
 
+![Previous and specialized BigInteger equality times for one-million-limb operands, by location of the difference](docs/images/bigmath_equality.png)
+
 | Comparison at 1,000,000 limbs | Previous equality | Specialized equality |
 |---|---:|---:|
 | Same object | 324 µs | 1.58 ns |
@@ -930,6 +932,8 @@ BigMath uses decimal fixed-point arithmetic and HALF_EVEN rounding for division.
 ## Memory optimization benchmarks
 
 Each comparison uses Release builds on the Apple M1 Max, identical operands and a fresh process for each measurement. Tables give peak RSS through the warm call and warm time. BigMath cells are medians of three processes per build, reversing the run order for the second pair. GMP 6.3.0 ran once per shape. Each process made one first call and one warm call. Products were hashed against GMP.
+
+![Peak memory and warm time relative to GMP before and after changes to multiplication, formatting 10M digits and parsing 50M digits](docs/images/bigmath_memory_fixes.png)
 
 ### Threaded skew dispatch
 
