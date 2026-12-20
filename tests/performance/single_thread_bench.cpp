@@ -4,7 +4,7 @@
 //                       [--order-prefix CASE]... CASE...
 //
 // CASE is op:SIZE[xSIZE]. Sizes are decimal digits, or limbs with a trailing
-// `l` (mul:520lx520l). Ops: add sub mul sqr divq divqr parse tostr.
+// `l` (mul:520lx520l). Ops: add sub mul sqr divq divqr divexact parse tostr.
 //
 // GMP generates the operands, so a case starts without BigMath having cached
 // any table or work buffer. The first call is timed separately from the warm
@@ -266,6 +266,19 @@ namespace
         Verify(z.first, r, c.text);
         Verify(z.second, s, c.text);
       }
+    }
+    else if (c.op == "divexact")
+    {
+      // divexact:QxD divides a·b by b: Q is the quotient's length, D the divisor's.
+      mpz_mul(s, a, b);
+      const BigInteger x = FromGmp(s), y = FromGmp(b);
+      BigInteger z;
+      bm = Measure([&] { z = DivideExact(x, y); sink = z.Limbs()[0]; }, budget);
+      rss = PeakRssMiB();
+      if (opt.gmp && report)
+        gm = Measure([&] { mpz_divexact(r, s, b); sink = mpz_getlimbn(r, 0); }, budget);
+      if (opt.check)
+        Verify(z, a, c.text);
     }
     else if (c.op == "parse")
     {
