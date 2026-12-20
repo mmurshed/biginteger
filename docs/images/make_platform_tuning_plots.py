@@ -1,4 +1,4 @@
-"""Plot the release-profile comparison from GitHub Actions run 45151452463."""
+"""Plot the release-profile comparison from GitHub Actions runs 50547545632 and 50547547956."""
 import csv
 from collections import defaultdict
 from pathlib import Path
@@ -13,7 +13,8 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import NullLocator
 
 HERE = Path(__file__).resolve().parent
-RESULTS = HERE.parent / "benchmarks" / "2026-11-23-platform-tuning-45151452463.csv"
+RESULTS = HERE.parent / "benchmarks" / "2026-12-19-platform-tuning-50547545632.csv"
+RESULTS_V3 = HERE.parent / "benchmarks" / "2026-12-19-platform-tuning-50547547956.csv"
 PLATFORMS = {
     "linux-x86_64-gcc": "Linux x86-64 · GCC",
     "linux-x86_64-clang": "Linux x86-64 · Clang",
@@ -26,21 +27,21 @@ ORANGE = "#B34815"
 INK = "#19283B"
 
 
-def load_ratios():
+def load_ratios(path):
     ratios = defaultdict(list)
-    with RESULTS.open(newline="") as source:
+    with path.open(newline="") as source:
         for row in csv.DictReader(source):
             key = (row["platform"], row["operation"], row["state"])
             ratios[key].append(float(row["paired_speedup"]))
     return ratios
 
 
-def format_axes(ax, ticks, limits):
+def format_axes(ax, ticks, limits, platforms=PLATFORMS):
     ax.axvline(1, color="#576675", ls="--", lw=1, zorder=2)
     ax.set_xticks(ticks, [f"{tick:g}×" for tick in ticks])
     ax.set_xlim(limits)
-    ax.set_ylim(len(PLATFORMS) - 0.45, -0.65)
-    ax.set_yticks(range(len(PLATFORMS)), PLATFORMS.values())
+    ax.set_ylim(len(platforms) - 0.45, -0.65)
+    ax.set_yticks(range(len(platforms)), platforms.values())
     ax.tick_params(length=0, pad=7)
     ax.xaxis.set_minor_locator(NullLocator())
     ax.grid(axis="x", color="#e3e8ee", linewidth=0.7)
@@ -58,26 +59,26 @@ def save_figure(fig, title, label, handles, filename):
     plt.close(fig)
 
 
-def plot_summary(ratios):
+def plot_summary(ratios, platforms, limits, title, filename):
     fig, axes = plt.subplots(1, 2, figsize=(10.2, 3.65), sharey=True)
-    for ax, operation, title in zip(axes, ("mul-balanced", "square"),
+    for ax, operation, panel in zip(axes, ("mul-balanced", "square"),
                                     ("Balanced multiplication", "Squaring")):
-        format_axes(ax, (0.9, 1, 1.1, 1.2, 1.3, 1.4), (0.86, 1.51))
-        ax.set_title(title, loc="left", weight="bold")
+        format_axes(ax, (1, 1.25, 1.5, 1.75, 2, 2.25), limits, platforms)
+        ax.set_title(panel, loc="left", weight="bold")
         for state, color, marker, offset in (
             ("burst", BLUE, "o", -0.16), ("parked", ORANGE, "s", 0.16),
         ):
-            values = [geometric_mean(ratios[platform, operation, state]) for platform in PLATFORMS]
-            y = [index + offset for index in range(len(PLATFORMS))]
+            values = [geometric_mean(ratios[platform, operation, state]) for platform in platforms]
+            y = [index + offset for index in range(len(platforms))]
             ax.scatter(values, y, color=color, marker=marker, s=30, zorder=3,
                        label=state.capitalize())
             for value, position in zip(values, y):
                 ax.annotate(f"{value:.2f}×", (value, position), xytext=(7, 0),
                             textcoords="offset points", va="center", color=color, fontsize=9)
     handles, _ = axes[0].get_legend_handles_labels()
-    save_figure(fig, "Speedup from BigMath release profiles",
-                "Geometric mean of baseline time ÷ tuned time", handles,
-                "bigmath_platform_tuning.png")
+    save_figure(fig, title,
+                "Geometric mean of generic time ÷ tuned time", handles,
+                filename)
 
 
 def plot_cases(ratios):
@@ -91,7 +92,7 @@ def plot_cases(ratios):
     )
     for ax, (family, title) in zip(axes, families):
         ax.set_xscale("log", base=2)
-        format_axes(ax, (0.5, 1, 2, 3), (0.45, 3.85))
+        format_axes(ax, (0.5, 1, 2, 4), (0.28, 4.7))
         ax.set_title(title, loc="left", weight="bold")
         for index, platform in enumerate(PLATFORMS):
             values = [ratio for (key, operation, _), sample in ratios.items()
@@ -105,15 +106,19 @@ def plot_cases(ratios):
         Line2D([], [], color=ORANGE, linestyle="none", marker="D", markersize=5, label="Geometric mean"),
     ]
     save_figure(fig, "Speedup across individual validation cases",
-                "Baseline time ÷ tuned time (log scale)", handles,
+                "Generic time ÷ tuned time (log scale)", handles,
                 "bigmath_platform_tuning_cases.png")
 
 
 def main():
     plt.rcParams.update({"font.size": 10, "text.color": INK, "axes.labelcolor": INK,
                          "xtick.color": INK, "ytick.color": INK, "savefig.facecolor": "white"})
-    ratios = load_ratios()
-    plot_summary(ratios)
+    ratios = load_ratios(RESULTS)
+    plot_summary(ratios, PLATFORMS, (0.9, 2.0), "Speedup from BigMath release profiles",
+                 "bigmath_platform_tuning.png")
+    x86 = {key: label for key, label in PLATFORMS.items() if "x86_64" in key}
+    plot_summary(load_ratios(RESULTS_V3), x86, (0.9, 2.4), "Speedup from BigMath profiles, x86-64-v3 builds",
+                 "bigmath_platform_tuning_v3.png")
     plot_cases(ratios)
 
 

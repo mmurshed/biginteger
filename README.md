@@ -2,25 +2,25 @@
 
 Arbitrary-precision integer library in C++20. Header-light with a thin static-library shell. 64-bit limbs, 3-prime CRT NTT multiplication (multithreaded by default), Newton–Raphson division with cached reciprocals, divide-and-conquer base conversion. Includes a REPL calculator built on top.
 
-Target: portable C++ (with optional NEON intrinsics on aarch64, scalar fallbacks everywhere else) that reaches GMP parity or better across the large-operand bands — no hand-written assembly.
+Target: portable C++ that reaches GMP parity or better across the large-operand bands. NEON intrinsics and short inline assembly for the limb loops on AArch64 and x86-64 are optional, with portable fallbacks.
 
 ## Performance
 
-The November 23, 2026 full benchmark measured revision `ed9a01c` on an Apple M1 Max. Both BigMath builds used identical operands, with a fresh single-thread GMP 6.3.0 reference for each configuration. Values below 1× mean BigMath was faster. The arithmetic panels show warm calls, and the decimal conversion panels show first and warm calls. Most large cases had one warm measurement per library.
+The December 19, 2026 full benchmark measured revision `6570414` on an Apple M1 Max. Both BigMath builds used identical operands, with a fresh single-thread GMP 6.3.0 reference for each configuration. Values below 1× mean BigMath was faster. The arithmetic panels show warm calls, and the decimal conversion panels show first and warm calls. Each time is the median of five rounds.
 
 The triangles in the multiplication panels show separate fresh-process measurements. The 200M point is from this run. Larger points through 5B digits come from the November 21 seeded sweeps. [Large-product measurements](BENCHMARK.md#balanced-products-through-five-billion-digits)
 
 ### Single-threaded BigMath and GMP
 
-At 50M, 100M and 200M digits per operand, balanced multiplication took 0.91×, 0.94× and 0.95× GMP’s time. The 200M-digit product took 2.75 s in BigMath and 2.90 s in GMP.
+At 50M, 100M and 200M digits per operand, balanced multiplication took 0.91×, 0.92× and 0.96× GMP’s time. The 200M-digit product took 2.75 s in BigMath and 2.85 s in GMP.
 
-At 200M ÷ 40M digits, BigMath used 0.85× GMP’s time for the quotient and 0.79× for quotient and remainder. At 20M digits, parsing took 1.04× GMP’s time and formatting took 1.09×.
+At 200M ÷ 40M digits, BigMath used 0.83× GMP’s time for the quotient and 0.78× for quotient and remainder. At 20M digits, parsing took 1.03× GMP’s time and formatting took 1.05×.
 
 ![Single-thread BigMath time divided by single-thread GMP time for multiplication, division, decimal parsing and formatting](docs/images/bigmath_vs_gmp_single_thread.png)
 
 ### Multithreaded BigMath (up to eight threads) and single-threaded GMP
 
-Balanced products at 10M, 50M, 100M and 200M digits took 17.3, 162.5, 327.1 and 694.5 ms. The first transform doubling above 10M digits occurs near 10.10M digits per operand. [Transform sizes and measured boundaries](BENCHMARK.md#balanced-products-through-five-billion-digits)
+Balanced products at 10M, 50M, 100M and 200M digits took 14.62, 149.5, 320.7 and 675.9 ms. The first transform doubling above 10M digits occurs near 10.10M digits per operand. [Transform sizes and measured boundaries](BENCHMARK.md#balanced-products-through-five-billion-digits)
 
 ![Default-build BigMath time divided by single-thread GMP time for multiplication, division, decimal parsing and formatting](docs/images/bigmath_vs_gmp.png)
 
@@ -32,7 +32,15 @@ On the M1 Max, the optimized single-thread build took 13.69 µs for a 5,000-digi
 
 ### Platform tuning for release builds
 
-The November 23 holdout reran the five checked-in release profiles against generic thresholds. On the four x86-64 targets the burst speedup ranged from **1.03× to 1.29×** for balanced multiplication and **0.91× to 1.40×** for squaring. Values above 1× favor the checked-in profile. [Runner details and per-case results](BENCHMARK.md#platform-tuning-for-release-builds)
+On December 19, 2026, GitHub Actions compared the tuned platform profiles with the generic thresholds. Values above 1× favor the profile. Each range runs from the slowest to the fastest of the four x86-64 targets, over consecutive calls.
+
+| Operation | Release packages (`-march=x86-64`) | `-march=x86-64-v3` |
+|---|---:|---:|
+| Balanced multiplication | **1.12× to 1.42×** | **1.20× to 1.79×** |
+| Squaring | **1.26× to 1.74×** | **1.51× to 2.13×** |
+| Balanced division | **1.24× to 1.64×** | **1.47× to 2.06×** |
+
+[Runner details, Apple silicon and per-case results](BENCHMARK.md#platform-tuning-for-release-builds)
 
 ![Five release platforms compared on balanced multiplication and squaring in burst and parked states. Values above 1× favor the tuned profile.](docs/images/bigmath_platform_tuning.png)
 
@@ -52,7 +60,7 @@ Decimal conversion now reuses two scratch buffers for full fused transforms from
 
 ![Single-threaded and threaded decimal conversion before and after scratch reuse, relative to GMP](docs/images/bigmath_conversion_scratch.png)
 
-On revision `ed9a01c`, multiplication at 5M × 500k digits had the largest threaded peak RSS relative to GMP in the integer sweep, 8.39× (88.3 versus 10.5 MiB). The single-thread maximum was 8.36× for multiplication at 10M × 1M digits (155.2 versus 18.6 MiB). [Full memory results](BENCHMARK.md#peak-memory-and-large-product-time)
+On revision `6570414`, multiplication at 5M × 500k digits had the largest threaded peak RSS relative to GMP in the integer sweep, 8.53× (88.1 versus 10.3 MiB). The single-thread maximum was 8.44× for multiplication at 10M × 1M digits (155.0 versus 18.4 MiB). [Full memory results](BENCHMARK.md#peak-memory-and-large-product-time)
 
 ![Multithreaded BigMath peak memory relative to GMP, including balanced products through five billion digits per operand](docs/images/bigmath_vs_gmp_memory.png)
 
@@ -218,37 +226,37 @@ Each doc covers algorithms, dispatch, benchmark numbers vs GMP, optimizations th
 
 ## Performance numbers
 
-Warm wall-clock times for `ed9a01c` from the November 23, 2026 Apple M1 Max run. The first ratio compares the two single-thread timings shown. The last column gives the ratio for the default build (up to eight BigMath threads) against its own GMP timing run. Ratios use the unrounded times. [Single-thread CSV](docs/benchmarks/2026-11-23-full-ed9a01c-m1-max-single-thread.csv) · [Default-build CSV](docs/benchmarks/2026-11-23-full-ed9a01c-m1-max.csv)
+Warm wall-clock times for `6570414` from the December 19, 2026 Apple M1 Max run. The first ratio compares the two single-thread timings shown. The last column gives the ratio for the default build (up to eight BigMath threads) against its own GMP timing run. Ratios use the unrounded times. [Single-thread CSV](docs/benchmarks/2026-12-19-full-6570414-m1-max-single-thread.csv) · [Default-build CSV](docs/benchmarks/2026-12-19-full-6570414-m1-max.csv)
 
 | Operation | Decimal digits | BigMath 1 thread (ms) | GMP 1 thread (ms) | 1-thread ratio | Default-build ratio |
 |---|---:|---:|---:|---:|---:|
-| Multiply | 1,000 × 1,000 | 0.0015 | 0.000958 | 1.57× | 1.21× |
-| Multiply | 5,000 × 5,000 | 0.01963 | 0.01229 | 1.60× | 1.27× |
-| Multiply | 10,000 × 10,000 | 0.05825 | 0.02975 | 1.96× | 0.77× |
-| Multiply | 50,000 × 50,000 | 0.4074 | 0.2885 | 1.41× | 0.57× |
-| Multiply | 100,000 × 100,000 | 0.8066 | 0.6264 | 1.29× | 0.36× |
-| Multiply | 500,000 × 500,000 | 4.12 | 4.378 | 0.94× | 0.21× |
-| Multiply | 1,000,000 × 1,000,000 | 8.676 | 8.827 | 0.98× | 0.19× |
-| Multiply | 5,000,000 × 5,000,000 | 47.72 | 63.61 | 0.75× | 0.12× |
-| Multiply | 10,000,000 × 10,000,000 | 104.3 | 206.3 | 0.51× | 0.09× |
-| Multiply | 20,000,000 × 20,000,000 | 210.6 | 274.4 | 0.77× | 0.14× |
-| Multiply | 50,000,000 × 50,000,000 | 602.3 | 665.4 | 0.91× | 0.25× |
-| Multiply | 100,000,000 × 100,000,000 | 1,319 | 1,409 | 0.94× | 0.24× |
-| Multiply | 200,000,000 × 200,000,000 | 2,750 | 2,902 | 0.95× | 0.24× |
-| Multiply | 5,000,000 × 500,000 | 22.81 | 30.88 | 0.74× | 0.20× |
-| Multiply | 200,000,000 × 20,000,000 | 1,567 | 1,937 | 0.81× | 0.18× |
-| Divide, quotient | 200,000 ÷ 50,000 | 2.395 | 1.538 | 1.56× | 0.62× |
-| Divide, quotient | 10,000,000 ÷ 2,000,000 | 148.4 | 141.4 | 1.05× | 0.29× |
-| Divide, quotient | 50,000,000 ÷ 10,000,000 | 794 | 1,250 | 0.64× | 0.12× |
-| Divide, quotient | 200,000,000 ÷ 40,000,000 | 3,638 | 4,266 | 0.85× | 0.16× |
-| Divide, quotient and remainder | 200,000 ÷ 50,000 | 2.539 | 1.673 | 1.52× | 0.58× |
-| Divide, quotient and remainder | 10,000,000 ÷ 2,000,000 | 156.8 | 150.4 | 1.04× | 0.28× |
-| Divide, quotient and remainder | 50,000,000 ÷ 10,000,000 | 879.9 | 1,319 | 0.67× | 0.11× |
-| Divide, quotient and remainder | 200,000,000 ÷ 40,000,000 | 3,567 | 4,518 | 0.79× | 0.14× |
-| Parse | 100,000 | 1.437 | 1.053 | 1.36× | 0.50× |
-| Parse | 20,000,000 | 837.4 | 805.5 | 1.04× | 0.20× |
-| ToString | 100,000 | 2.88 | 2.346 | 1.23× | 0.46× |
-| ToString | 20,000,000 | 2,352 | 2,151 | 1.09× | 0.23× |
+| Multiply | 1,000 × 1,000 | 0.000958 | 0.000916 | 1.05× | 1.05× |
+| Multiply | 5,000 × 5,000 | 0.01221 | 0.01188 | 1.03× | 1.07× |
+| Multiply | 10,000 × 10,000 | 0.035 | 0.02871 | 1.22× | 0.81× |
+| Multiply | 50,000 × 50,000 | 0.2814 | 0.288 | 0.98× | 0.40× |
+| Multiply | 100,000 × 100,000 | 0.6082 | 0.6006 | 1.01× | 0.37× |
+| Multiply | 500,000 × 500,000 | 4.001 | 4.189 | 0.96× | 0.22× |
+| Multiply | 1,000,000 × 1,000,000 | 8.566 | 8.977 | 0.95× | 0.20× |
+| Multiply | 5,000,000 × 5,000,000 | 48.9 | 64.14 | 0.76× | 0.11× |
+| Multiply | 10,000,000 × 10,000,000 | 106 | 209.8 | 0.50× | 0.07× |
+| Multiply | 20,000,000 × 20,000,000 | 197.6 | 270.3 | 0.73× | 0.12× |
+| Multiply | 50,000,000 × 50,000,000 | 603.2 | 664.1 | 0.91× | 0.22× |
+| Multiply | 100,000,000 × 100,000,000 | 1,295 | 1,401 | 0.92× | 0.23× |
+| Multiply | 200,000,000 × 200,000,000 | 2,747 | 2,848 | 0.96× | 0.23× |
+| Multiply | 5,000,000 × 500,000 | 23.22 | 30.32 | 0.77× | 0.21× |
+| Multiply | 200,000,000 × 20,000,000 | 1,564 | 1,908 | 0.82× | 0.18× |
+| Divide, quotient | 200,000 ÷ 50,000 | 2.287 | 1.512 | 1.51× | 0.62× |
+| Divide, quotient | 10,000,000 ÷ 2,000,000 | 148.7 | 142.1 | 1.05× | 0.27× |
+| Divide, quotient | 50,000,000 ÷ 10,000,000 | 779.1 | 1,219 | 0.64× | 0.11× |
+| Divide, quotient | 200,000,000 ÷ 40,000,000 | 3,523 | 4,239 | 0.83× | 0.14× |
+| Divide, quotient and remainder | 200,000 ÷ 50,000 | 2.287 | 1.64 | 1.39× | 0.56× |
+| Divide, quotient and remainder | 10,000,000 ÷ 2,000,000 | 150.7 | 153.7 | 0.98× | 0.25× |
+| Divide, quotient and remainder | 50,000,000 ÷ 10,000,000 | 779.5 | 1,282 | 0.61× | 0.10× |
+| Divide, quotient and remainder | 200,000,000 ÷ 40,000,000 | 3,541 | 4,531 | 0.78× | 0.13× |
+| Parse | 100,000 | 1.37 | 1.053 | 1.30× | 0.47× |
+| Parse | 20,000,000 | 805.9 | 785.3 | 1.03× | 0.17× |
+| ToString | 100,000 | 2.413 | 2.303 | 1.05× | 0.41× |
+| ToString | 20,000,000 | 2,205 | 2,103 | 1.05× | 0.19× |
 
 Opt-out flags (`-DBIGMATH_USE_THREADS=0` / `-DBIGMATH_NTT_CRT=0` / `-DBIGMATH_LIMB_64=0` / `-DBIGMATH_X86_ASM=0` / `-DBIGMATH_ARM64_ASM=0`) revert any subset of the defaults — useful for embedded targets, header-only-strict consumers, or A/B comparison.
 
