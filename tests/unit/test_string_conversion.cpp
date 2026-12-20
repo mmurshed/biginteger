@@ -324,3 +324,24 @@ REGISTER_TEST(ParseLinear, LimbBoundaryNeighbors)
     CheckLinearParse(ToString(power));
   }
 }
+
+// Parse combines halves as high * (10^d / B^k) at limb offset k = d/64, which
+// relies on 10^d having at least 64k trailing zero bits. Split points on and
+// beside the 64-digit and divide-and-conquer boundaries, with carries running
+// into the low half and zero-filled low halves.
+REGISTER_TEST(ParseCombine, LowZeroBoundaries)
+{
+  std::mt19937 gen(0x10C0);
+  for (int low : {63, 64, 65, 127, 128, 129, 8191, 8192, 8193, 8256, 9000})
+    for (int high : {1, 2, 64, 1000})
+    {
+      const int digits = low + high;
+      CheckRoundTrip(RandomDigits(digits, gen));
+      CheckRoundTrip(std::string(digits, '9'));
+      CheckRoundTrip("1" + std::string(digits - 1, '0'));
+      std::string tail = RandomDigits(digits, gen);
+      tail.replace(digits - std::min(digits, low), std::min(digits, low), std::string(std::min(digits, low), '0'));
+      tail[0] = '7'; // keep the canonical leading digit
+      CheckRoundTrip(tail);
+    }
+}
