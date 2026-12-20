@@ -60,7 +60,7 @@ Add opt-in counters compiled out of timed builds. Record algorithm choice, recur
 
 ### 1. Shorten the parser's linear work
 
-**Status, 2026-12-20: leaf loop and cutoff done (items 1 and 2). Combines (item 3) not started.** The leaf uses `LimbKernel::Mul1`, 19-digit chunks and eight-digit scanning. Ten paired rounds gave 0.69 of the baseline time as a geometric mean over 10 digits to 2M. BigMath / GMP is now 0.72 at 1k digits, 1.00 at 10k, 1.15 at 100k and 1.25 at 1M and 2M. From 61k up, the remaining gap is mostly outside the leaf.
+**Status: items 1–3 done (2026-12-20).** Item 3 (low-zero combine) is in `CombineDecimalHalves` behind `BIGMATH_PARSE_LOW_ZERO_COMBINE` (default 1). Paired serial BigMath/previous: 0.75–0.86 at 300k–2M, 0.83–0.94 at 20k–100k, 1.00 at 1k. Threaded: 0.84–0.92 at 10k–2M. Acceptance met: 1k–100k geometric mean ≈ 0.91, 500k–2M ≈ 0.84. The leaf uses `LimbKernel::Mul1`, 19-digit chunks and eight-digit scanning. Ten paired rounds gave 0.69 of the baseline time as a geometric mean over 10 digits to 2M. BigMath / GMP is now 0.72 at 1k digits, 1.00 at 10k, 1.15 at 100k and 1.25 at 1M and 2M. From 61k up, the remaining gap is mostly outside the leaf.
 
 - The kernel gave most of the gain, then the scanning. Moving from 18 to 19 digits was neutral overall, with 2 to 4% at 1k–2k digits once scanning was fast.
 - The 512-digit cutoff is obsolete. It shortened a slow leaf. With the new leaf, 1,024 and 3,072 to 6,144 were slower on average than 2,048, and 1,536 was within about 1%.
@@ -84,9 +84,10 @@ Changing only `BIGMATH_PARSE_DC_THRESHOLD` to 512 gave the following results in 
 
 ### 2. Use the actual product cost in Newton division
 
-**Status, 2026-12-20: items 1 and 2 done.** The predictor is `NttCrt::ProductTransformLength`. Single-thread Q and QR took 0.83 to 0.86 of the baseline time at 200k/50k, 500k/100k and 1M/200k digits, with no retries or fallbacks. The threaded build gains too, so the rule is not limited to serial builds. See [the division notes](../DIVISION.md).
+**Status, 2026-12-20: items 1–4 done.** The predictor is `NttCrt::ProductTransformLength`. Single-thread Q and QR took 0.83 to 0.86 of the baseline time at 200k/50k, 500k/100k and 1M/200k digits, with no retries or fallbacks. The threaded build gains too, so the rule is not limited to serial builds. See [the division notes](../DIVISION.md).
 
-- Still open: reusing the reciprocal and divisor transforms across blocks, and skipping the last back-product for Q (items 3 and 4).
+- Item 4 (lazy reciprocal transforms) is covered by held spectra: the reciprocal and divisor spectra are computed on first use and reused by later blocks, single-thread only at 400+ limbs. Measured earlier: divqr 200k/50k 0.87, 500k/100k 0.84, 1M/200k 0.84. Threaded builds keep the full-transform path.
+- Blockwise division with a partial reciprocal (mu_div shape) was added and is enabled for macOS arm64 serial at 2000+ limbs, ratio 2–3 (0.67–0.93×).
 - Done: the macOS arm64 serial floors are now 1,600 (ratio 3 and up, was 2,560) and 5,376 (was 10,240), with short leading blocks sent to BZ. Switched shapes took 0.68 to 1.05 of the previous time. The 2:1 floor for shorter quotients (`BIGMATH_DIV_NEWTON_NEAR2_MIN_B`) was not swept again. Other platforms need their own sweep.
 
 [Division.cpp](../../src/algorithms/Division.cpp) selects BZ at 520 divisor limbs. At a ratio of at least 3, this serial profile enters Newton at 2,560 divisor limbs. The general Newton floor is 10,240. A direct QR probe on seeded limbs favored BZ over Newton at 520 and 10:1 (0.650 vs 1.046 ms), then Newton at 2,596 and 4:1 (2.360 vs 2.750 ms) and 5,191 and 5:1 (6.339 vs 9.586 ms). A wholesale change of the crossover would lose on some of these shapes.
@@ -111,6 +112,8 @@ These are **isolated multiplications** on synthetic operands. The measurements e
 **Acceptance.** Seek at least 8% lower end-to-end geometric mean time in each of Q and QR over the 200k/50k, 500k/100k and 1M/200k neighborhoods. Sweep 3:1, 4:1, 5:1 and 10:1 plus `2n±1`, powers of two and both sides of truncation boundaries. Check exact multiples and their neighbors, small and maximal remainders, normalization shifts 0, 1 and 63, and both signs. Require zero unexpected fallbacks, bounded corrections and no discrepancy with GMP or the independent division reference.
 
 ### 3. Isolate the 2M-digit multiplication slowdown
+
+**Status, 2026-12-20: done.** Plane placement fix (`ResizePlane`) removes the ordered effect: after a 2M parse, the 2M product runs at 1.02× its alone time (paired, 8 rounds; limit 1.03). Prefix scan with `--order-prefix`: no earlier case of 20k–2M digits moved the 2M product by more than 4%. Opt-in counters (`BIGMATH_NTT_DIAGNOSTICS=1`, printed per case by `single_thread_bench`) report plane allocations, reserved bytes, and transforms by kind and length.
 
 The [published isolated result](../benchmarks/2026-12-19-full-6570414-m1-max-memory.csv) was 19.76 ms against GMP's 21.18 ms. The [five full rounds](../benchmarks/2026-12-19-full-6570414-m1-max-rounds.csv) all lost at the same size. The memory harness loads raw magnitudes. To control for that difference, I used the ordinary decimal-input runners for both sequences below, with the same executable, files and hash. Each process performed one first and one warm 2M product.
 
