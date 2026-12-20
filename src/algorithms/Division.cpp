@@ -17,6 +17,9 @@
 #ifndef BIGMATH_DIVEXACT_BLOCK_MIN_DIVISOR
 #define BIGMATH_DIVEXACT_BLOCK_MIN_DIVISOR (LimbBits == 64 ? 128 : 64)
 #endif
+#ifndef BIGMATH_DIVEXACT_HALF_BLOCK_MIN
+#define BIGMATH_DIVEXACT_HALF_BLOCK_MIN (LimbBits == 64 ? 640 : 0)
+#endif
 #ifndef BIGMATH_DIVEXACT_BLOCK_MIN_RATIO
 #define BIGMATH_DIVEXACT_BLOCK_MIN_RATIO (LimbBits == 64 ? 8 : 4)
 #endif
@@ -110,10 +113,9 @@ namespace BigMath
       quotient.back() = (quotient.back() * inverse) & LimbMask;
     }
 
-    void DivideExactBlocks(std::span<DataT> quotient, std::span<const DataT> divisor)
+    void DivideExactBlocks(std::span<DataT> quotient, std::span<const DataT> divisor, std::size_t blockSize)
     {
       using namespace detail::PowerOfTwo;
-      const auto blockSize = divisor.size();
       const auto inverse = InvertOddLimbs(divisor, blockSize);
       while (!quotient.empty())
       {
@@ -123,7 +125,9 @@ namespace BigMath
         auto tail = quotient.subspan(width);
         if (!tail.empty())
         {
-          const auto product = detail::MultiplyLimbs(divisor, digits, CurrentBase);
+          // Only the product's low quotient.size() limbs are subtracted.
+          const auto product = detail::MultiplyLimbs(
+              divisor.first(std::min(divisor.size(), quotient.size())), digits, CurrentBase);
           const auto high = High(product, width);
           // The product and dividend have identical low limbs. Subtracting
           // the low block produces no borrow into this remaining window.
@@ -208,12 +212,21 @@ namespace BigMath
       return PowerOfTwo::MultiplyLow(quotient, PowerOfTwo::InvertOddLimbs(b, count), count);
 
     quotient.resize(count);
+    // A quotient about as long as the divisor: two blocks of half its length,
+    // each one product with an inverse of half the length and one with the
+    // divisor, in place of the quadratic loop.
+    constexpr std::size_t halfMin = BIGMATH_DIVEXACT_HALF_BLOCK_MIN;
+    if (halfMin != 0 && b.size() >= halfMin && count >= halfMin)
+    {
+      DivideExactBlocks(quotient, b, std::min(b.size(), (count + 1) / 2));
+      return quotient;
+    }
     // Reuse a shorter inverse when full-width lifting costs too much
     // but the quotient has enough blocks to amortize the setup.
     constexpr std::size_t blockMin = BIGMATH_DIVEXACT_BLOCK_MIN_DIVISOR;
     if (newtonMin != 0 && blockMin != 0 && b.size() >= blockMin &&
         count / b.size() >= BIGMATH_DIVEXACT_BLOCK_MIN_RATIO)
-      DivideExactBlocks(quotient, b);
+      DivideExactBlocks(quotient, b, b.size());
     else
       DivideExactSchoolbook(quotient, b);
     return quotient;

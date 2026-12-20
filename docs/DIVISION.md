@@ -413,6 +413,17 @@ cutoffs are 64 limbs and 4:1. Set
 `BIGMATH_DIVEXACT_NEWTON_MIN_QUOTIENT=0` to measure the schoolbook
 path at all widths. [Exact division timings](../BENCHMARK.md#exact-division)
 
+Outside full-width lifting, when both the odd divisor and the quotient
+bound have at least 640 limbs (64-bit limbs only), the block path runs
+with blocks of `min(w, ceil(count / 2))` limbs. A quotient about as long
+as the divisor then takes two blocks with an inverse of half its length,
+in place of the quadratic loop. Each correction product uses only the
+divisor limbs below the quotient bound. Single-thread on an M1 Max
+(2026-12-20, `single_thread_bench divexact:QlxDl`), against the
+schoolbook loop: 0.89 at 700 × 700 limbs, 0.83 at 800, 0.75 at 900 and
+0.67 at 1,000; 1.07 at 600. `BIGMATH_DIVEXACT_HALF_BLOCK_MIN=0` turns it
+off.
+
 ## Benchmark results vs GMP
 
 Benchmark harness: `tests/performance/bench_vs_gmp.cpp`. Build:

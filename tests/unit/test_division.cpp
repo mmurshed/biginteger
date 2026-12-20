@@ -206,7 +206,8 @@ REGISTER_TEST(DivExact, QuotientWidthsAndEvenDivisors)
   for (const auto &[divisorSize, quotientSize] :
        {std::pair<SizeT, SizeT>{1, 75}, {4, 1025}, {513, 1}, {513, 3}, {513, 31},
         {513, 127}, {129, 255}, {129, 256}, {128, 257}, {1025, 511}, {17, 777},
-        {513, 1023}, {513, 1024}, {256, 2049}, {2049, 2049}})
+        {513, 1023}, {513, 1024}, {256, 2049}, {2049, 2049},
+        {640, 640}, {641, 1023}, {1000, 1000}, {3000, 700}, {700, 641}, {639, 1000}})
   {
     for (const auto &[zeroLimbs, shift] :
          {std::pair<SizeT, Int>{0, 0}, {2, 1}, {1, LimbBits - 1}})
