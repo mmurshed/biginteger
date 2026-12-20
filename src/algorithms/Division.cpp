@@ -54,6 +54,9 @@ namespace BigMath
   const SizeT DIV_NEWTON_SKEW_MIN_B = BIGMATH_DIV_NEWTON_SKEW_MIN_B;
   const SizeT DIV_NEWTON_SKEW_RATIO = BIGMATH_DIV_NEWTON_SKEW_RATIO;
   const SizeT DIV_NEWTON_SKEW_MIN_QUOTIENT = BIGMATH_DIV_NEWTON_SKEW_MIN_QUOTIENT;
+  const SizeT DIV_BLOCK_MIN_B = BIGMATH_DIV_BLOCK_MIN_B;
+  const SizeT DIV_BLOCK_MIN_RATIO = BIGMATH_DIV_BLOCK_MIN_RATIO;
+  const SizeT DIV_BLOCK_MAX_RATIO = BIGMATH_DIV_BLOCK_MAX_RATIO;
   const SizeT DIV_NEWTON_NEAR2_MIN_B = BIGMATH_DIV_NEWTON_NEAR2_MIN_B;
   const SizeT DIV_QSIZED_MIN_QUOTIENT = BIGMATH_DIV_QSIZED_MIN_QUOTIENT;
 
@@ -290,6 +293,15 @@ namespace BigMath
 
       if (nb < DIV_BZ_MIN_B)
         return FastDivision::DivideAndRemainder(a, b, base, computeRemainder);
+
+      // Blockwise Newton with a partial reciprocal: see DispatchThresholds.h.
+      if (DIV_BLOCK_MIN_B != 0 && nb >= DIV_BLOCK_MIN_B &&
+          na >= (ULong)DIV_BLOCK_MIN_RATIO * nb && na <= (ULong)DIV_BLOCK_MAX_RATIO * nb)
+      {
+        std::vector<DataT> q, r;
+        if (NewtonDivision::DivideInBlocksAuto(a, b, q, r))
+          return {std::move(q), computeRemainder ? std::move(r) : std::vector<DataT>()};
+      }
 
       if (delta >= nb)
       {

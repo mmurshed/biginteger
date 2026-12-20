@@ -436,6 +436,19 @@
 #ifndef BIGMATH_DIV_NEWTON_SKEW_RATIO
 #define BIGMATH_DIV_NEWTON_SKEW_RATIO 3
 #endif
+// Blockwise division with a partial reciprocal (NewtonDivision::DivideInBlocksAuto)
+// for divisors of at least BIGMATH_DIV_BLOCK_MIN_B limbs and quotient-to-divisor
+// ratios from BIGMATH_DIV_BLOCK_MIN_RATIO to BIGMATH_DIV_BLOCK_MAX_RATIO
+// (inclusive, integers). A min of 0 disables it.
+#ifndef BIGMATH_DIV_BLOCK_MIN_B
+#define BIGMATH_DIV_BLOCK_MIN_B 0
+#endif
+#ifndef BIGMATH_DIV_BLOCK_MIN_RATIO
+#define BIGMATH_DIV_BLOCK_MIN_RATIO 2
+#endif
+#ifndef BIGMATH_DIV_BLOCK_MAX_RATIO
+#define BIGMATH_DIV_BLOCK_MAX_RATIO 4
+#endif
 #ifndef BIGMATH_DIV_NEWTON_SKEW_MIN_QUOTIENT
 #define BIGMATH_DIV_NEWTON_SKEW_MIN_QUOTIENT 0
 #endif

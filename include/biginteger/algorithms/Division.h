@@ -174,6 +174,15 @@ namespace BigMath
 #ifndef BIGMATH_DIV_NEWTON_SKEW_RATIO
 #define BIGMATH_DIV_NEWTON_SKEW_RATIO 3
 #endif
+#ifndef BIGMATH_DIV_BLOCK_MIN_B
+#define BIGMATH_DIV_BLOCK_MIN_B 0
+#endif
+#ifndef BIGMATH_DIV_BLOCK_MIN_RATIO
+#define BIGMATH_DIV_BLOCK_MIN_RATIO 2
+#endif
+#ifndef BIGMATH_DIV_BLOCK_MAX_RATIO
+#define BIGMATH_DIV_BLOCK_MAX_RATIO 4
+#endif
 #ifndef BIGMATH_DIV_NEWTON_SKEW_MIN_QUOTIENT
 #define BIGMATH_DIV_NEWTON_SKEW_MIN_QUOTIENT 0
 #endif
@@ -190,6 +199,9 @@ namespace BigMath
   extern const SizeT DIV_NEWTON_SKEW_MIN_B;
   extern const SizeT DIV_NEWTON_SKEW_RATIO;
   extern const SizeT DIV_NEWTON_SKEW_MIN_QUOTIENT;
+  extern const SizeT DIV_BLOCK_MIN_B;
+  extern const SizeT DIV_BLOCK_MIN_RATIO;
+  extern const SizeT DIV_BLOCK_MAX_RATIO;
   extern const SizeT DIV_NEWTON_NEAR2_MIN_B;
   extern const SizeT DIV_QSIZED_MIN_QUOTIENT;
   extern const SizeT NEWTON_RATIO20_B;
