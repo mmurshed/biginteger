@@ -230,6 +230,10 @@ if(BIGMATH_BUILD_TESTS)
             endforeach()
         endif()
 
+        add_executable(single_thread_bench tests/performance/single_thread_bench.cpp)
+        target_link_libraries(single_thread_bench PRIVATE bigmath::bigmath ${GMP_LIBRARY})
+        target_include_directories(single_thread_bench PRIVATE ${GMP_INCLUDE_DIR})
+
         add_executable(small_ops_vs_gmp tests/performance/small_ops_vs_gmp.cpp)
         target_link_libraries(small_ops_vs_gmp PRIVATE bigmath::bigmath ${GMP_LIBRARY})
         target_include_directories(small_ops_vs_gmp PRIVATE ${GMP_INCLUDE_DIR})

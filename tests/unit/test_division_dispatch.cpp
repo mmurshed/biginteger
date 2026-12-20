@@ -80,6 +80,12 @@ REGISTER_TEST(DivisionDispatch, RuleEdges)
     for (SizeT na : {2 * nb - 1, 2 * nb, 2 * nb + 1, 3 * nb})
       Check(na, nb, 0, gen);
 
+  // Around the skewed Newton floor, on both sides of its ratio.
+  const SizeT skewB = DIV_NEWTON_SKEW_MIN_B, skewRatio = DIV_NEWTON_SKEW_RATIO;
+  for (SizeT nb : {skewB - 1, skewB, skewB + 1})
+    for (SizeT na : {skewRatio * nb - 1, skewRatio * nb, skewRatio * nb + 1, 5 * nb})
+      Check(na, nb, 0, gen);
+
   // Around the near-2 floor, on both sides of ratio 7/4.
   for (SizeT nb : {near2B - 1, near2B, near2B + 2})
     for (SizeT na : {nb + (3 * nb) / 4 - 1, nb + (3 * nb) / 4, nb + (3 * nb) / 4 + 1})

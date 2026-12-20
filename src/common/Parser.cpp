@@ -29,6 +29,7 @@
 #include <memory>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -63,10 +64,28 @@ namespace BigMath
     return char_processed;
   }
 
+  // Value of eight ASCII digits, first digit most significant. Merges
+  // neighboring digits, then pairs, then groups of four within one
+  // little-endian word.
+  static inline ULong ParseEightDigits(char const *digits)
+  {
+    std::uint64_t v;
+    std::memcpy(&v, digits, sizeof(v));
+    v -= 0x3030303030303030ULL;
+    v = v * 10 + (v >> 8); // pairs in bytes 0, 2, 4, 6
+    constexpr std::uint64_t mask = 0x000000FF000000FFULL;
+    return (((v & mask) * (100 + (1000000ULL << 32)) +
+             ((v >> 16) & mask) * (1 + (10000ULL << 32))) >> 32);
+  }
+
   ULong ParseChunk(char const *num, Int start, SizeT len)
   {
     ULong chunk = 0;
-    for (SizeT i = 0; i < len; ++i)
+    SizeT i = 0;
+    if constexpr (std::endian::native == std::endian::little)
+      for (; i + 8 <= len; i += 8)
+        chunk = chunk * 100000000 + ParseEightDigits(num + start + (Int)i);
+    for (; i < len; ++i)
       chunk = chunk * 10 + (ULong)(num[start + (Int)i] - '0');
     return chunk;
   }
@@ -89,6 +108,37 @@ namespace BigMath
 #endif
   }
 
+  // ParseUnsignedLinear for 64-bit limbs: r = r * 10^19 + chunk in place.
+  static std::vector<DataT> ParseLinearLimbs64(char const *num, Int start, SizeT len)
+  {
+    constexpr SizeT ChunkDigits = Base10_19_Zeroes;
+    constexpr ULong Radix = Base10_19;
+    // Each chunk is below B = 2^64, so it adds at most one limb.
+    std::vector<DataT> r((len + ChunkDigits - 1) / ChunkDigits);
+    DataT *const limbs = r.data();
+
+    const SizeT head = (len - 1) % ChunkDigits + 1;
+    limbs[0] = ParseChunk(num, start, head);
+    SizeT size = 1;
+    for (SizeT pos = head; pos < len; pos += ChunkDigits)
+    {
+      DataT carry = ParseChunk(num, start + (Int)pos, ChunkDigits);
+      DataT high = LimbKernel::Mul1(limbs, limbs, size, Radix);
+      for (SizeT i = 0; i < size && carry != 0; ++i)
+      {
+        limbs[i] += carry;
+        carry = limbs[i] < carry;
+      }
+      // r * Radix + chunk <= (B^size - 1) * Radix + Radix - 1 < B^size * Radix,
+      // so the top limb cannot overflow.
+      high += carry;
+      if (high != 0)
+        limbs[size++] = high;
+    }
+    r.resize(size);
+    return r;
+  }
+
   std::vector<DataT> ParseUnsignedLinear(char const *num, Int start, Int end)
   {
     std::vector<DataT> r;
@@ -96,6 +146,8 @@ namespace BigMath
       return r;
 
     SizeT len = (SizeT)(end - start + 1);
+    if constexpr (CurrentBase == Base2_64)
+      return ParseLinearLimbs64(num, start, len);
     r.reserve(len / 9 + 2);
     r.push_back(0);
 
