@@ -157,6 +157,13 @@
 #endif
 #endif
 
+// Single-thread NTT floor on the shorter operand when the transforms of the
+// other one are held from an earlier product (blockwise Newton division).
+// Off by default: such products then follow the ordinary rule.
+#ifndef BIGMATH_NTT_HELD_MIN_LIMBS
+#define BIGMATH_NTT_HELD_MIN_LIMBS (1 << 28)
+#endif
+
 // Optional NTT floor on the longer operand for a serial, 64-bit product
 // of distinct operands whose lengths differ by at most an eighth of it.
 #ifndef BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS
@@ -399,6 +406,7 @@
 //   delta >= nb (ratio >= 2):
 //     nb >= DIV_NEWTON_MIN_B, or
 //     nb >= DIV_NEWTON_SKEW_MIN_B and ratio >= DIV_NEWTON_SKEW_RATIO
+//       and delta >= DIV_NEWTON_SKEW_MIN_QUOTIENT
 //                                         -> Newton
 //     otherwise                           -> Burnikel-Ziegler
 //   delta < nb (quotient shorter than the divisor):
@@ -427,6 +435,9 @@
 #endif
 #ifndef BIGMATH_DIV_NEWTON_SKEW_RATIO
 #define BIGMATH_DIV_NEWTON_SKEW_RATIO 3
+#endif
+#ifndef BIGMATH_DIV_NEWTON_SKEW_MIN_QUOTIENT
+#define BIGMATH_DIV_NEWTON_SKEW_MIN_QUOTIENT 0
 #endif
 #ifndef BIGMATH_DIV_NEWTON_NEAR2_MIN_B
 #define BIGMATH_DIV_NEWTON_NEAR2_MIN_B 3072

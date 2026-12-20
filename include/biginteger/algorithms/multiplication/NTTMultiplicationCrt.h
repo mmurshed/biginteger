@@ -2006,6 +2006,53 @@ namespace BigMath
 #endif
     }
 
+    // Sizes a transform plane whose contents the caller overwrites. A plane of
+    // 1 MiB or more gets a power-of-two capacity. The truncated transform asks
+    // for 1.5 times one, and macOS places such a block off the 2 MiB boundaries
+    // that it uses for powers of two. Products then took up to 1.4 times as
+    // long, as did later, longer ones that reused the block. The extra capacity
+    // is never touched, so it takes address space but no memory. Above 64 MiB a
+    // plane keeps its exact size.
+    inline void ResizePlane(std::vector<UInt> &plane, SizeT count)
+    {
+      if (count > plane.capacity())
+      {
+        std::vector<UInt>().swap(plane);
+        if (count >= (SizeT)1 << 18 && count <= (SizeT)1 << 24)
+          plane.reserve(std::bit_ceil((size_t)count));
+      }
+      plane.resize(count);
+    }
+
+    // The forward transforms of an operand that several products share, such as
+    // the divisor and its reciprocal in blockwise division. The first product
+    // that uses one fills it, and products of the same transform lengths reuse
+    // it. The caller keeps the operand unchanged meanwhile.
+    //
+    // Single thread only: the pool runs the transforms of both operands at once,
+    // so leaving one out saves no time there. Plain and truncated transforms of
+    // at most BIGMATH_NTT_HELD_MAX coefficients; other products ignore it.
+#ifndef BIGMATH_NTT_HELD_MAX
+#define BIGMATH_NTT_HELD_MAX (1 << 20)
+#endif
+    struct HeldSpectrum
+    {
+      std::vector<UInt> f1, f2, f3;
+      Int H = 0, L = 0; // L = 0: one transform of length H
+
+      // Whether the planes already hold lengths (h, l). If not, the caller
+      // must fill them.
+      bool Holds(Int h, Int l)
+      {
+        if (H == h && L == l) return true;
+        H = h;
+        L = l;
+        return false;
+      }
+
+      static bool Useful(Int h, Int l) { return h + l <= (Int)BIGMATH_NTT_HELD_MAX && ParallelNumThreads() == 1; }
+    };
+
     // Pack + forward in one batch: each (operand, prime) unit packs its own
     // residue plane (and zero-pads it) before transforming it, so the pack and
     // the padding run on the pool instead of serially on the caller. `b` is
@@ -2017,14 +2064,14 @@ namespace BigMath
                                     std::vector<UInt> &fb1, std::vector<UInt> &fb2, std::vector<UInt> &fb3,
                                     const Plan<F1> &plan1, const Plan<F2> &plan2, const Plan<F3> &plan3)
     {
-      fa1.resize(n);
-      fa2.resize(n);
-      fa3.resize(n);
+      ResizePlane(fa1, n);
+      ResizePlane(fa2, n);
+      ResizePlane(fa3, n);
       if (!b.empty())
       {
-        fb1.resize(n);
-        fb2.resize(n);
-        fb3.resize(n);
+        ResizePlane(fb1, n);
+        ResizePlane(fb2, n);
+        ResizePlane(fb3, n);
       }
       UInt *const pa1 = fa1.data(), *const pa2 = fa2.data(), *const pa3 = fa3.data();
       UInt *const pb1 = !b.empty() ? fb1.data() : nullptr, *const pb2 = !b.empty() ? fb2.data() : nullptr, *const pb3 = !b.empty() ? fb3.data() : nullptr;
@@ -2449,14 +2496,14 @@ namespace BigMath
                                      const Plan<F1> &plan1, const Plan<F2> &plan2, const Plan<F3> &plan3)
     {
       const SizeT len = (SizeT)H + (SizeT)L;
-      fa1.resize(len);
-      fa2.resize(len);
-      fa3.resize(len);
+      ResizePlane(fa1, len);
+      ResizePlane(fa2, len);
+      ResizePlane(fa3, len);
       if (!b.empty())
       {
-        fb1.resize(len);
-        fb2.resize(len);
-        fb3.resize(len);
+        ResizePlane(fb1, len);
+        ResizePlane(fb2, len);
+        ResizePlane(fb3, len);
       }
       UInt *const pa1 = fa1.data(), *const pa2 = fa2.data(), *const pa3 = fa3.data();
       UInt *const pb1 = !b.empty() ? fb1.data() : nullptr, *const pb2 = !b.empty() ? fb2.data() : nullptr, *const pb3 = !b.empty() ? fb3.data() : nullptr;
@@ -4167,11 +4214,11 @@ namespace BigMath
                                std::vector<UInt> &fb, std::vector<UInt> &scratch)
     {
       const SizeT len = (SizeT)H + (SizeT)L;
-      f1.resize(len);
-      f2.resize(len);
-      f3.resize(len);
-      if (!b.empty()) fb.resize(len);
-      scratch.resize((SizeT)H);
+      ResizePlane(f1, len);
+      ResizePlane(f2, len);
+      ResizePlane(f3, len);
+      if (!b.empty()) ResizePlane(fb, len);
+      ResizePlane(scratch, (SizeT)H);
       TruncSerialPrime<F1, G1>(a, b, base, H, L, mfaMin, f1.data(), fb.data(), scratch.data(), GetNegacyclicWeights<F1, G1>(H));
       TruncSerialPrime<F2, G2>(a, b, base, H, L, mfaMin, f2.data(), fb.data(), scratch.data(), GetNegacyclicWeights<F2, G2>(H));
       TruncSerialPrime<F3, G3>(a, b, base, H, L, mfaMin, f3.data(), fb.data(), scratch.data(), GetNegacyclicWeights<F3, G3>(H));
@@ -4449,7 +4496,8 @@ namespace BigMath
 #endif
 
     inline std::vector<DataT> Multiply(std::span<const DataT> a,
-                                       std::span<const DataT> b, BaseT base);
+                                       std::span<const DataT> b, BaseT base,
+                                       HeldSpectrum *held = nullptr);
 
     // Spread the tail across all blocks so neighboring block pairs can reuse
     // the same transform plans and scratch capacities.
@@ -4596,10 +4644,26 @@ namespace BigMath
                              });
     }
 
+    // Transforms of length n up to the pointwise product, b's from `held`.
+    inline void CrtForwardMultiplyHeld(std::span<const DataT> a, std::span<const DataT> b, BaseT base, Int n,
+                                       ProductWorkspace &work, HeldSpectrum &held,
+                                       const Plan<F1> &plan1, const Plan<F2> &plan2, const Plan<F3> &plan3)
+    {
+      if (!held.Holds(n, 0))
+        CrtPackForwardBatch(b, {}, base, n, held.f1, held.f2, held.f3, work.fb1, work.fb2, work.fb3,
+                            plan1, plan2, plan3);
+      CrtPackForwardBatch(a, {}, base, n, work.fa1, work.fa2, work.fa3, work.fb1, work.fb2, work.fb3,
+                          plan1, plan2, plan3);
+      CrtPointwiseMulInto(work.fa1.data(), work.fa2.data(), work.fa3.data(),
+                          held.f1.data(), held.f2.data(), held.f3.data(), n);
+    }
+
     // Inputs are nonzero, have at least two limbs, and fit one transform.
     // The result buffer is disjoint from the inputs and retains its capacity.
+    // `held`, if given, belongs to b.
     inline void MultiplyWithinTransform(std::span<const DataT> a, std::span<const DataT> b,
-                                        BaseT base, ULong coeffCount, std::vector<DataT> &result)
+                                        BaseT base, ULong coeffCount, std::vector<DataT> &result,
+                                        HeldSpectrum *held = nullptr)
     {
       const bool sameOperand = a.data() == b.data() && a.size() == b.size();
       const Int n = (Int)std::bit_ceil(coeffCount);
@@ -4629,6 +4693,17 @@ namespace BigMath
         const auto &plan2 = GetPlan<F2, G2>(n);
         const auto &plan3 = GetPlan<F3, G3>(n);
         const Int H = n >> 1;
+        if (held && HeldSpectrum::Useful(H, truncL))
+        {
+          if (!held->Holds(H, truncL))
+            CrtTruncForwardBatch(b, {}, base, H, truncL, held->f1, held->f2, held->f3, fb1, fb2, fb3,
+                                 plan1, plan2, plan3);
+          CrtTruncForwardBatch(a, {}, base, H, truncL, fa1, fa2, fa3, fb1, fb2, fb3, plan1, plan2, plan3);
+          CrtPointwiseMulInto(fa1.data(), fa2.data(), fa3.data(),
+                              held->f1.data(), held->f2.data(), held->f3.data(), H + truncL);
+          CrtTruncInverseBatch(fa1, fa2, fa3, H, truncL, plan1, plan2, plan3);
+          return FinalizeProductInto(fa1, fa2, fa3, coeffCount, base, a.size() + b.size() + 2, result);
+        }
         CrtTruncForwardBatch(a, sameOperand ? std::span<const DataT>{} : b, base, H, truncL,
                              fa1, fa2, fa3, fb1, fb2, fb3, plan1, plan2, plan3);
         multiplySpectra(H + truncL);
@@ -4776,15 +4851,20 @@ namespace BigMath
       const auto &plan1 = GetPlan<F1, G1>(n);
       const auto &plan2 = GetPlan<F2, G2>(n);
       const auto &plan3 = GetPlan<F3, G3>(n);
-      CrtPackForwardBatch(a, sameOperand ? std::span<const DataT>{} : b, base, n,
-                          fa1, fa2, fa3, fb1, fb2, fb3, plan1, plan2, plan3);
-      multiplySpectra(n);
+      if (held && HeldSpectrum::Useful(n, 0))
+        CrtForwardMultiplyHeld(a, b, base, n, work, *held, plan1, plan2, plan3);
+      else
+      {
+        CrtPackForwardBatch(a, sameOperand ? std::span<const DataT>{} : b, base, n,
+                            fa1, fa2, fa3, fb1, fb2, fb3, plan1, plan2, plan3);
+        multiplySpectra(n);
+      }
       CrtInverseBatch(fa1, fa2, fa3, plan1, plan2, plan3);
       return FinalizeProductInto(fa1, fa2, fa3, coeffCount, base, a.size() + b.size() + 2, result);
     }
 
     inline std::vector<DataT> Multiply(std::span<const DataT> a,
-                                       std::span<const DataT> b, BaseT base)
+                                       std::span<const DataT> b, BaseT base, HeldSpectrum *held)
     {
       if (IsZero(a) || IsZero(b)) return {};
       if (a.size() == 1) return ClassicMultiplication::Multiply(b, a[0], base);
@@ -4795,7 +4875,7 @@ namespace BigMath
       if (coeffCount > MaxTransform)
         return MultiplyAboveTransform(a, b, base, (Int)MaxTransform);
       std::vector<DataT> result;
-      MultiplyWithinTransform(a, b, base, coeffCount, result);
+      MultiplyWithinTransform(a, b, base, coeffCount, result, held);
       return result;
     }
 
@@ -4817,11 +4897,13 @@ namespace BigMath
     // between forward and pointwise (both operands share it) and the
     // inverse returns natural order, so the fused MFA pipeline is valid
     // here and engages at n ≥ BIGMATH_NTT_MFA_THRESHOLD (2026-06-12).
-    // Returns the canonical residue in [0, B^L − 1), trimmed.
+    // Returns the canonical residue in [0, B^L − 1), trimmed. `held`, if given,
+    // belongs to b.
     inline std::vector<DataT> MultiplyMod2km1(std::span<const DataT> a,
                                               std::span<const DataT> b,
                                               SizeT L,
-                                              BaseT base)
+                                              BaseT base,
+                                              HeldSpectrum *held = nullptr)
     {
       if (IsZero(a) || IsZero(b))
         return std::vector<DataT>{0};
@@ -4867,10 +4949,14 @@ namespace BigMath
         const auto &plan1 = GetPlan<F1, G1>(n);
         const auto &plan2 = GetPlan<F2, G2>(n);
         const auto &plan3 = GetPlan<F3, G3>(n);
-        CrtPackForwardBatch(a, b, base, n, fa1, fa2, fa3, fb1, fb2, fb3, plan1, plan2, plan3);
-
-        CrtPointwiseMulInto(fa1.data(), fa2.data(), fa3.data(),
-                            fb1.data(), fb2.data(), fb3.data(), n);
+        if (held && HeldSpectrum::Useful(n, 0))
+          CrtForwardMultiplyHeld(a, b, base, n, GetProductWorkspace(), *held, plan1, plan2, plan3);
+        else
+        {
+          CrtPackForwardBatch(a, b, base, n, fa1, fa2, fa3, fb1, fb2, fb3, plan1, plan2, plan3);
+          CrtPointwiseMulInto(fa1.data(), fa2.data(), fa3.data(),
+                              fb1.data(), fb2.data(), fb3.data(), n);
+        }
 
         CrtInverseBatch(fa1, fa2, fa3, plan1, plan2, plan3);
       }

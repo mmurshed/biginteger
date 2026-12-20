@@ -13,6 +13,7 @@ Warm times are the fastest sample of a process; first is its first call.
 import argparse
 import csv
 import math
+import os
 import random
 import statistics
 import subprocess
@@ -27,7 +28,10 @@ def run(program, seed, cases, args):
         command.append("--no-gmp")
     for case in args.order_prefix:
         command += ["--order-prefix", case]
-    out = subprocess.run(command + cases, check=True, capture_output=True, text=True).stdout
+    # The length of the environment moves the stack. At about one position in 32
+    # a transform loop runs some 25% slower, so a fixed one could bias a pair.
+    env = dict(os.environ, BENCH_STACK_PAD="x" * random.randrange(16384))
+    out = subprocess.run(command + cases, check=True, capture_output=True, text=True, env=env).stdout
     return {row["case"]: {f: float(row[f]) for f in FIELDS} for row in csv.DictReader(out.splitlines())}
 
 

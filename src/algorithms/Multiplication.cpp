@@ -61,7 +61,8 @@ namespace BigMath
   }
 
   std::vector<DataT> detail::MultiplyLimbs(std::span<const DataT> a,
-                                         std::span<const DataT> b, BaseT base)
+                                         std::span<const DataT> b, BaseT base,
+                                         NttCrt::HeldSpectrum *held)
   {
     if (IsZero(a) || IsZero(b))
       return std::vector<DataT>{0};
@@ -84,6 +85,13 @@ namespace BigMath
       return ClassicMultiplication::MultiplyLimbs(a, b, base);
 
     const auto path = ChooseProductPath(minSize, maxSize, base == Base2_64 && !sameOperand);
+#if BIGMATH_NTT_CRT
+    // With b's transforms at hand a product runs six transforms, not nine.
+    if (held && base == Base2_64 &&
+        (path == ProductPath::Transform ||
+         (minSize >= BIGMATH_NTT_HELD_MIN_LIMBS && ParallelNumThreads() == 1)))
+      return NttCrt::Multiply(a, b, base, held);
+#endif
     if (path == ProductPath::Transform)
       return NTTMultiplication::MultiplyLimbs(a, b, base);
     if (path == ProductPath::ColdRecursive)

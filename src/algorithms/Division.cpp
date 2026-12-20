@@ -53,6 +53,7 @@ namespace BigMath
   const SizeT DIV_NEWTON_MIN_B = BIGMATH_DIV_NEWTON_MIN_B;
   const SizeT DIV_NEWTON_SKEW_MIN_B = BIGMATH_DIV_NEWTON_SKEW_MIN_B;
   const SizeT DIV_NEWTON_SKEW_RATIO = BIGMATH_DIV_NEWTON_SKEW_RATIO;
+  const SizeT DIV_NEWTON_SKEW_MIN_QUOTIENT = BIGMATH_DIV_NEWTON_SKEW_MIN_QUOTIENT;
   const SizeT DIV_NEWTON_NEAR2_MIN_B = BIGMATH_DIV_NEWTON_NEAR2_MIN_B;
   const SizeT DIV_QSIZED_MIN_QUOTIENT = BIGMATH_DIV_QSIZED_MIN_QUOTIENT;
 
@@ -295,7 +296,8 @@ namespace BigMath
         // Ratio >= 2: a full-size reciprocal pays off from DIV_NEWTON_MIN_B,
         // earlier when there are several quotient blocks to amortize it over.
         if (nb >= DIV_NEWTON_MIN_B ||
-            (nb >= DIV_NEWTON_SKEW_MIN_B && na >= (ULong)DIV_NEWTON_SKEW_RATIO * nb))
+            (nb >= DIV_NEWTON_SKEW_MIN_B && na >= (ULong)DIV_NEWTON_SKEW_RATIO * nb &&
+             delta >= DIV_NEWTON_SKEW_MIN_QUOTIENT))
           return NewtonDivision::DivideAndRemainderLimbs(a, b, base, computeRemainder);
         return BurnikelZieglerDivision::DivideAndRemainder(a, b, base, computeRemainder);
       }

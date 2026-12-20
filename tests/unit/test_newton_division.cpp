@@ -52,6 +52,74 @@ namespace
 
 #if BIGMATH_LIMB_64
 
+// Quotient-only division leaves out the last remainder product when its guard
+// limb proves the quotient. Exact multiples of b and their neighbors put that
+// limb at a wrap, where it must not.
+REGISTER_TEST(NewtonDivision, QuotientOnlyMatchesFullDivision)
+{
+  std::mt19937_64 gen(0x60A2DULL);
+  const std::vector<DataT> one{1};
+  for (SizeT n : {40, 129, 700, 1025, 1700})
+    for (int kind = 0; kind < 5; ++kind)
+      for (SizeT m : {n - 2, n - 1, n, n + 1, 2 * n, 2 * n + 1, 3 * n - 1, 3 * n + 7})
+      {
+        auto b = Divisor(n, kind, gen);
+        if (kind == 0)
+          b.back() >>= 13; // a normalization shift
+        std::vector<DataT> q(m);
+        for (auto &x : q) x = gen();
+        q.back() |= 1;
+        std::vector<DataT> rest(n);
+        for (auto &x : rest) x = gen();
+        rest.back() >>= 14;
+        const auto exact = Multiply(q, b, Base2_64);
+        const long before = NewtonDivision::FallbackCount();
+        const long skipped = NewtonDivision::SkippedRemainderCount();
+
+        // a = qb: the fraction is zero, so the guard limb sits at the wrap.
+        ASSERT_TRUE(Trimmed(NewtonDivision::DivideAndRemainder(exact, b, Base2_64, false).first) == Trimmed(q));
+        // a = qb - 1: quotient q - 1, with a fraction just below one.
+        auto below = NewtonDivision::DivideAndRemainder(Subtract(exact, one, Base2_64), b, Base2_64, false).first;
+        ASSERT_TRUE(Trimmed(below) == Trimmed(Subtract(q, one, Base2_64)));
+        ASSERT_EQ(skipped, NewtonDivision::SkippedRemainderCount());
+
+        // a = qb + rest: an ordinary fraction, so the product is left out.
+        const auto a = Add(exact, rest, Base2_64);
+        auto quotient = NewtonDivision::DivideAndRemainder(a, b, Base2_64, false).first;
+        auto full = NewtonDivision::DivideAndRemainder(a, b, Base2_64, true);
+        ASSERT_TRUE(Trimmed(quotient) == Trimmed(full.first));
+        ASSERT_TRUE(Trimmed(quotient) == Trimmed(q));
+        if (kind == 0)
+          ASSERT_TRUE(NewtonDivision::SkippedRemainderCount() > skipped);
+        ASSERT_EQ(before, NewtonDivision::FallbackCount());
+
+        // The cached form, used twice.
+        NewtonDivision::Divider divider(b, Base2_64);
+        ASSERT_TRUE(Trimmed(divider.Divide(a)) == Trimmed(q));
+        ASSERT_TRUE(Trimmed(divider.Divide(exact)) == Trimmed(q));
+      }
+}
+
+// Products that share an operand's transforms match products that do not,
+// also when the lengths change in between.
+REGISTER_TEST(NewtonDivision, HeldSpectrumMatchesFreshProduct)
+{
+  std::mt19937_64 gen(0x4E1DULL);
+  for (SizeT n : {700, 1024, 1300, 2596, 5000})
+  {
+    const auto b = Divisor(n, 0, gen);
+    NttCrt::HeldSpectrum held, heldCyclic;
+    for (SizeT m : {n, n, n / 2, n + 1, (SizeT)(2 * n), n, n})
+    {
+      const auto a = Divisor(m, 0, gen);
+      ASSERT_TRUE(NttCrt::Multiply(a, b, Base2_64) == NttCrt::Multiply(a, b, Base2_64, &held));
+      const SizeT L = std::bit_ceil((SizeT)std::max(m, n));
+      ASSERT_TRUE(NttCrt::MultiplyMod2km1(a, b, L, Base2_64) ==
+                  NttCrt::MultiplyMod2km1(a, b, L, Base2_64, &heldCyclic));
+    }
+  }
+}
+
 REGISTER_TEST(NewtonDivision, ReciprocalWithinThreeUlpsAndNeverOver)
 {
   std::mt19937_64 gen(0x2EC1920CULL);
