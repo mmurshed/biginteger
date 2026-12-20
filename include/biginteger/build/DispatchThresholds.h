@@ -158,7 +158,7 @@
 #endif
 
 // Optional NTT floor on the longer operand for a serial, 64-bit product
-// of distinct operands whose lengths differ by at most one limb.
+// of distinct operands whose lengths differ by at most an eighth of it.
 #ifndef BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS
 #define BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS 0
 #endif

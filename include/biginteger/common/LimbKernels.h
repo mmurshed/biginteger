@@ -33,7 +33,8 @@
  * x86-64 (LimbKernelsX86.h) and AArch64 (LimbKernelsArm64.h), where the carry
  * stays in the flag between blocks too. The loops in this file serve every
  * other target, operands below four limbs on AArch64, and the fixed-width rows
- * of MulBasecase, which the compiler unrolls whole. -DBIGMATH_X86_ASM=0 and
+ * of MulBasecase and SqrBasecase, which the compiler unrolls whole. AArch64 also
+ * has assembly for the doubling pass that ends SqrBasecase. -DBIGMATH_X86_ASM=0 and
  * -DBIGMATH_ARM64_ASM=0 select the loops throughout.
  *
  * All kernels require true 64-bit limbs. The legacy 32-in-64 layout
@@ -61,6 +62,16 @@
 
 #include "LimbKernelsArm64.h"
 #include "LimbKernelsX86.h"
+
+// Whether schoolbook products use fixed-width rows, which the compiler unrolls
+// whole. Measured faster than the assembly rows on Apple silicon only.
+#ifndef BIGMATH_FIXED_ROWS
+#if defined(__APPLE__) && defined(__aarch64__) && defined(__clang__)
+#define BIGMATH_FIXED_ROWS 1
+#else
+#define BIGMATH_FIXED_ROWS 0
+#endif
+#endif
 
 namespace BigMath
 {
@@ -256,14 +267,12 @@ namespace BigMath
     // r[0..n) = a[0..n) * b. Returns the high limb. r may alias a exactly.
     static inline DataT Mul1(DataT *r, const DataT *a, SizeT n, DataT b)
     {
-#if BIGMATH_X86_ASM_MULX
-      return X86::Mul1(r, a, n, b);
-#else
-#if BIGMATH_ARM64_ASM
+#if BIGMATH_X86_ASM
+      if (X86::HasMulx()) return X86::Mul1(r, a, n, b);
+#elif BIGMATH_ARM64_ASM
       if (n >= 4) return Arm64::Mul1(r, a, n, b);
 #endif
       return Mul1Loop(r, a, n, b);
-#endif
     }
 
     // The portable loop behind AddMul1.
@@ -306,14 +315,12 @@ namespace BigMath
     // r[0..n) += a[0..n) * b. Returns the carry limb. r must not overlap a.
     static inline DataT AddMul1(DataT *r, const DataT *a, SizeT n, DataT b)
     {
-#if BIGMATH_X86_ASM_MULX
-      return X86::AddMul1(r, a, n, b);
-#else
-#if BIGMATH_ARM64_ASM
+#if BIGMATH_X86_ASM
+      if (X86::HasMulx()) return X86::AddMul1(r, a, n, b);
+#elif BIGMATH_ARM64_ASM
       if (n >= 4) return Arm64::AddMul1(r, a, n, b);
 #endif
       return AddMul1Loop(r, a, n, b);
-#endif
     }
 
     // r[0..n) -= a[0..n) * b. Returns the borrow limb (what must still be
@@ -322,10 +329,9 @@ namespace BigMath
     // from r along a borrow chain — no data-dependent branch per limb.
     static inline DataT SubMul1(DataT *r, const DataT *a, SizeT n, DataT b)
     {
-#if BIGMATH_X86_ASM_MULX
-      return X86::SubMul1(r, a, n, b);
-#else
-#if BIGMATH_ARM64_ASM
+#if BIGMATH_X86_ASM
+      if (X86::HasMulx()) return X86::SubMul1(r, a, n, b);
+#elif BIGMATH_ARM64_ASM
       if (n >= 4) return Arm64::SubMul1(r, a, n, b);
 #endif
       DataT high = 0;    // chain A: high half of the previous product (+ its carry)
@@ -358,7 +364,6 @@ namespace BigMath
       }
       // a*b < B^(n+1) and r < B^n, so the borrow limb high + borrowR <= B - 1.
       return high + borrowR;
-#endif
     }
 
     // r[0..n) = a[0..n) << count, 0 < count < 64. Returns the bits shifted
@@ -417,7 +422,7 @@ namespace BigMath
         std::swap(a, b);
         std::swap(la, lb);
       }
-#if defined(__APPLE__) && defined(__aarch64__) && defined(__clang__)
+#if BIGMATH_FIXED_ROWS
       switch (la)
       {
         case 12: return MulFixedRows<12>(r, a, b, lb);
@@ -440,6 +445,52 @@ namespace BigMath
         r[la + i] = AddMul1(r + i, a, la, b[i]);
     }
 
+#if BIGMATH_FIXED_ROWS
+    // One row of the squaring triangle: adds a[0] * a[1..Width], then steps to
+    // the next row, which starts two limbs up in r and one limb up in a.
+    template <SizeT Width>
+    static inline __attribute__((always_inline)) void SqrFixedRow(DataT *&r, const DataT *&a)
+    {
+      r[Width] = AddMul1Loop(r, a + 1, Width, a[0]);
+      r += 2;
+      ++a;
+    }
+
+    // The rows of the squaring triangle from `width` (<= 23) limbs down to one.
+    // Every triangle ends in the rows of the smaller ones, so one unrolled body
+    // entered at the right row serves all sizes.
+    inline __attribute__((noinline)) void SqrTriangleTail(DataT *r, const DataT *a, SizeT width)
+    {
+      switch (width)
+      {
+        case 23: SqrFixedRow<23>(r, a); [[fallthrough]];
+        case 22: SqrFixedRow<22>(r, a); [[fallthrough]];
+        case 21: SqrFixedRow<21>(r, a); [[fallthrough]];
+        case 20: SqrFixedRow<20>(r, a); [[fallthrough]];
+        case 19: SqrFixedRow<19>(r, a); [[fallthrough]];
+        case 18: SqrFixedRow<18>(r, a); [[fallthrough]];
+        case 17: SqrFixedRow<17>(r, a); [[fallthrough]];
+        case 16: SqrFixedRow<16>(r, a); [[fallthrough]];
+        case 15: SqrFixedRow<15>(r, a); [[fallthrough]];
+        case 14: SqrFixedRow<14>(r, a); [[fallthrough]];
+        case 13: SqrFixedRow<13>(r, a); [[fallthrough]];
+        case 12: SqrFixedRow<12>(r, a); [[fallthrough]];
+        case 11: SqrFixedRow<11>(r, a); [[fallthrough]];
+        case 10: SqrFixedRow<10>(r, a); [[fallthrough]];
+        case 9: SqrFixedRow<9>(r, a); [[fallthrough]];
+        case 8: SqrFixedRow<8>(r, a); [[fallthrough]];
+        case 7: SqrFixedRow<7>(r, a); [[fallthrough]];
+        case 6: SqrFixedRow<6>(r, a); [[fallthrough]];
+        case 5: SqrFixedRow<5>(r, a); [[fallthrough]];
+        case 4: SqrFixedRow<4>(r, a); [[fallthrough]];
+        case 3: SqrFixedRow<3>(r, a); [[fallthrough]];
+        case 2: SqrFixedRow<2>(r, a); [[fallthrough]];
+        case 1: SqrFixedRow<1>(r, a); [[fallthrough]];
+        default: break;
+      }
+    }
+#endif
+
     // r[0..2n) = a[0..n)^2, schoolbook: off-diagonal products once, doubled,
     // plus the diagonal squares. n >= 1. r must not overlap a.
     static inline void SqrBasecase(DataT *r, const DataT *a, SizeT n)
@@ -449,11 +500,22 @@ namespace BigMath
       if (n > 1)
       {
         r[n] = Mul1(r + 1, a + 1, n - 1, a[0]);
-        for (SizeT i = 1; i + 1 < n; ++i)
+        SizeT i = 1;
+#if BIGMATH_FIXED_ROWS
+        for (; i + 24 < n; ++i)
           r[n + i] = AddMul1(r + 2 * i + 1, a + i + 1, n - i - 1, a[i]);
+        if (i + 1 < n)
+          SqrTriangleTail(r + 2 * i + 1, a + i, n - i - 1);
+#else
+        for (; i + 1 < n; ++i)
+          r[n + i] = AddMul1(r + 2 * i + 1, a + i + 1, n - i - 1, a[i]);
+#endif
       }
       r[2 * n - 1] = 0;
 
+#if BIGMATH_ARM64_ASM
+      if (n >= 3) return Arm64::DoubleAddSquares(r, a, n);
+#endif
       // r = 2*r + sum a[i]^2 * B^(2i), one pass: the doubling carry and the
       // addition carry are separate chains.
       DataT shiftIn = 0;

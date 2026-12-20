@@ -23,6 +23,9 @@ namespace BigMath
     // r[0..n) = a[0..n) + 2 * b[0..n); returns the carry limb (0..2).
     inline DataT AddLsh1N(DataT *r, const DataT *a, const DataT *b, SizeT n)
     {
+#if BIGMATH_ARM64_ASM
+        return LimbKernel::Arm64::AddLsh1N(r, a, b, n);
+#else
         DataT shifted = 0, carry = 0;
         for (SizeT i = 0; i < n; ++i)
         {
@@ -32,6 +35,7 @@ namespace BigMath
             r[i] = LimbKernel::Adc(a[i], twice, carry, carry);
         }
         return shifted + carry;
+#endif
     }
 
     // r[0..n) /= 3, exact (r must be a multiple of 3). Multiplies by the
@@ -39,6 +43,9 @@ namespace BigMath
     // quotient into the next (GMP's divexact_by3).
     inline void DivExact3(DataT *r, SizeT n)
     {
+#if BIGMATH_ARM64_ASM
+        LimbKernel::Arm64::DivExact3(r, n);
+#else
         const DataT inv3 = 0xAAAAAAAAAAAAAAABULL;
         DataT c = 0;
         for (SizeT i = 0; i < n; ++i)
@@ -49,6 +56,7 @@ namespace BigMath
             r[i] = q;
             c = (DataT)(l > s) + (DataT)(q > 0x5555555555555555ULL) + (DataT)(q > 0xAAAAAAAAAAAAAAAAULL);
         }
+#endif
     }
 
     // Evaluate x = x0 + x1*X + x2*X^2 (x0, x1: k limbs; x2: r limbs,

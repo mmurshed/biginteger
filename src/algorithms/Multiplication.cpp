@@ -35,7 +35,7 @@ namespace BigMath
           shorter < NTT_MIN_LIMB_THRESHOLD || area < NTT_AREA_THRESHOLD)
         return ProductPath::Recursive;
 #if !BIGMATH_USE_THREADS && BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS > 0
-      if (serialHoldback && longer < BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS && longer - shorter <= 1)
+      if (serialHoldback && longer < BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS && longer - shorter <= longer / 8)
         return ProductPath::Recursive;
 #endif
       // A parked pool may make a small NTT slower than recursion. Prewarm

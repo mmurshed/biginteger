@@ -106,9 +106,9 @@ Default thresholds (overridable via `-D...`):
 
 | macro | default | unit | meaning |
 |---|---|---|---|
-| `BIGMATH_SMALL_SELF_SQUARE_MAX` | `319` | limbs | Largest identical 64-bit operand routed to the square dispatcher |
+| `BIGMATH_SMALL_SELF_SQUARE_MAX` | `319` generic, `975` on macOS Arm64 Clang without threads | limbs | Largest identical 64-bit operand routed to the square dispatcher |
 | `BIGMATH_NTT_COLD_AREA_THRESHOLD` | `262144` under LIMB_64 | limbs² | Unconditional NTT entry once the other size gates hold |
-| `BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS` | `0` generic, `704` on macOS Arm64 Clang | longer operand in limbs | NTT floor in a single-thread build for distinct 64-bit operands whose lengths differ by at most one limb |
+| `BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS` | `0` generic, `928` on macOS Arm64 Clang | longer operand in limbs | NTT floor in a single-thread build for distinct 64-bit operands whose lengths differ by at most an eighth of the longer |
 | `BIGMATH_CLASSIC_MULTIPLICATION_THRESHOLD` | `56` under LIMB_64 | sum of limbs | Classic small-product cutoff (96 → 64 → 56 on 2026-11-20) |
 | `BIGMATH_CLASSIC_MIN_LIMB_THRESHOLD` | `24` under LIMB_64 | min of limbs | Classic whenever the shorter operand is at or below the Karatsuba leaf cutoff |
 | `BIGMATH_CLASSIC_SKEW_MIN_LIMB_THRESHOLD` | `0` under LIMB_64 | min of limbs | Legacy high-skew Classic guard — retired 2026-11-20 (sliced Karatsuba wins) |
@@ -1505,3 +1505,53 @@ thresholds, which is also where their serial-NTT crossover sits.
 This matters most inside division: Burnikel–Ziegler and Newton issue their
 mid-sized multiplies with serial work in between, i.e. usually cold.
 
+### Assembly for squares and Toom-3 on AArch64 (2026-12-20)
+
+Three loops outside the five carry chains were still plain C++. They are now
+inline assembly in `common/LimbKernelsArm64.h`, for every little-endian
+AArch64 target:
+
+- **`DoubleAddSquares`**, the last pass of a schoolbook square. `extr` doubles a
+  limb without touching the flags, which leaves one carry chain for the squares.
+- **`DivExact3`**, the exact division in Toom-3 interpolation. The old loop had a
+  multiplication in the dependency from one limb to the next. The new one
+  multiplies by `(2^64 - 1) / 3` outside that dependency, which leaves one `subs`
+  and one `sbc`. It takes 0.6 ns per limb instead of 2.5.
+- **`AddLsh1N`** (`a + 2b`), used to evaluate at 2. It is 2.1 to 2.3 times faster.
+
+On Apple silicon `SqrBasecase` also finishes with fixed-width rows, as
+`MulBasecase` does. Each row of the triangle is one limb shorter than the one
+above, so one unrolled body, entered at the right row, serves every size.
+
+The schoolbook multiply leaf did not get assembly. At 12 to 24 limbs the
+unrolled C++ rows beat the assembly rows by 3 to 15% on M1.
+
+The cheaper passes moved the switch points in the macOS Arm64 profile: Karatsuba
+squares from 41 limbs (was 49), Toom-3 squares from 128 (was 160), Toom-3
+products from 140 (was 168). Without threads, balanced products now stay
+recursive below 928 limbs and squares below 976 (both were 768). Just above 768
+limbs a product outgrows the truncated transform and pays for the full one of
+4096 points.
+
+Single-thread build on an M1 Max, against the merged parser and division work
+(`9d2b59d`), median of 12 paired rounds over three
+seeds:
+
+| operands (limbs) | before | after | after / before | after / GMP |
+|---|---:|---:|---:|---:|
+| 16, squared | 121.3 ns | 96.4 ns | 0.80 | 1.17 |
+| 100, squared | 2.11 µs | 1.72 µs | 0.82 | 0.98 |
+| 448, squared | 22.68 µs | 17.19 µs | 0.76 | 0.99 |
+| 800, squared | 59.38 µs | 42.84 µs | 0.72 | 1.08 |
+| 140 × 140 | 4.71 µs | 4.35 µs | 0.92 | 0.95 |
+| 448 × 448 | 30.15 µs | 26.65 µs | 0.88 | 1.07 |
+| 520 × 520 | 35.64 µs | 33.16 µs | 0.93 | 1.10 |
+| 767 × 767 | 66.25 µs | 62.58 µs | 0.95 | 1.17 |
+| 800 × 800 | 83.98 µs | 66.15 µs | 0.79 | 1.13 |
+| 900 × 800 | 84.44 µs | 77.04 µs | 0.91 | 1.27 |
+
+No single-thread shape got slower. All rows are in the
+[single-thread](benchmarks/2026-12-20-arm64-asm-m1-max-single-thread.csv) and
+[threaded](benchmarks/2026-12-20-arm64-asm-m1-max.csv) data. Other AArch64
+processors use the same assembly but were not measured, so their switch points
+stay as they were.
