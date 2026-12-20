@@ -43,17 +43,17 @@ target_link_libraries(my_app PRIVATE bigmath::bigmath)
 
 ## Performance
 
-Unless noted otherwise, results come from the December 19, 2026 run of revision `6570414` on an Apple M1 Max, against GMP 6.3.0. Times are for warm calls, taking the median of five rounds. **Ratios are BigMath time divided by GMP time, so below 1× means BigMath is faster.** GMP always runs on one thread. [Methodology](BENCHMARK.md#methodology)
+Unless noted otherwise, results come from the December 20, 2026 run of revision `653ffe9` on an Apple M1 Max, against GMP 6.3.0. Times are for warm calls, taking the median of five rounds. **Ratios are BigMath time divided by GMP time, so below 1× means BigMath is faster.** GMP always runs on one thread. [Methodology](BENCHMARK.md#methodology)
 
 ### Large operands gain the most from threads
 
-With up to eight threads, BigMath overtakes GMP at 10,000 digits for balanced multiplication and by 100,000 digits for parsing. From 500,000 digits up, it takes 0.07× to 0.29× GMP's time for balanced products, 0.10× to 0.50× for skewed division, and 0.16× to 0.30× for decimal conversion. A 200-million-digit product takes 0.68 s, compared with 2.89 s for GMP.
+With up to eight threads, BigMath overtakes GMP at 10,000 digits for balanced multiplication and by 100,000 digits for parsing. From 500,000 digits up, it takes 0.07× to 0.26× GMP's time for balanced products, 0.09× to 0.44× for skewed division, and 0.16× to 0.25× for decimal conversion. A 200-million-digit product takes 0.67 s, compared with 2.88 s for GMP.
 
 ![Default-build BigMath time divided by single-thread GMP time for multiplication, division, decimal parsing and formatting](docs/images/bigmath_vs_gmp.png)
 
 ### One thread is close to GMP
 
-With one thread each, the algorithms compete directly. Balanced products from 50,000 to 200 million digits take 0.50× to 1.31× GMP's time. The best case is 10 million digits, and the worst is 2 million. Skewed division trails GMP by up to 1.51× in the hundreds of thousands of digits, draws level around 5 to 20 million, and leads from 50 million. Parsing trails by 1.3× to 1.5× through 2 million digits, then draws level. Formatting stays between 0.58× and 1.09×.
+With one thread each, the algorithms compete directly. Balanced products from 50,000 to 200 million digits take 0.56× to 1.03× GMP's time. The best case is 10 million digits, and the worst is 50,000 digits. Skewed division trails GMP by up to 1.41× at 100,000 ÷ 10,000 digits, is level at 500,000 ÷ 100,000, and leads from 1 million digits up, at 0.60× to 0.96×. Parsing takes 0.74× to 1.08× GMP's time from 1,000 to 20 million digits, and 0.75× at 50 million. Formatting takes between 0.60× and 0.99×.
 
 ![Single-thread BigMath time divided by single-thread GMP time for multiplication, division, decimal parsing and formatting](docs/images/bigmath_vs_gmp_single_thread.png)
 
@@ -89,32 +89,32 @@ Times are in milliseconds. The GMP column is from the single-thread run. The eig
 
 | Operation | Decimal digits | GMP | BigMath, 1 thread | BigMath, up to 8 | Ratio, 1 thread | Ratio, up to 8 |
 |---|---:|---:|---:|---:|---:|---:|
-| Multiply | 1,000 × 1,000 | 0.000916 | 0.000958 | 0.000958 | 1.05× | 1.05× |
-| Multiply | 10,000 × 10,000 | 0.02871 | 0.035 | 0.02317 | 1.22× | 0.81× |
-| Multiply | 100,000 × 100,000 | 0.6006 | 0.6082 | 0.2237 | 1.01× | 0.37× |
-| Multiply | 1,000,000 × 1,000,000 | 8.977 | 8.566 | 1.784 | 0.95× | 0.20× |
-| Multiply | 2,000,000 × 2,000,000 | 20.35 | 26.69 | 6.037 | 1.31× | 0.29× |
-| Multiply | 10,000,000 × 10,000,000 | 209.8 | 106 | 14.62 | 0.50× | 0.07× |
-| Multiply | 50,000,000 × 50,000,000 | 664.1 | 603.2 | 149.5 | 0.91× | 0.22× |
-| Multiply | 200,000,000 × 200,000,000 | 2,848 | 2,747 | 675.9 | 0.96× | 0.23× |
-| Multiply | 5,000,000 × 500,000 | 30.32 | 23.22 | 6.317 | 0.77× | 0.21× |
-| Multiply | 200,000,000 × 20,000,000 | 1,908 | 1,564 | 350 | 0.82× | 0.18× |
-| Divide, quotient | 200,000 ÷ 50,000 | 1.512 | 2.287 | 0.9609 | 1.51× | 0.62× |
-| Divide, quotient | 10,000,000 ÷ 2,000,000 | 142.1 | 148.7 | 38.56 | 1.05× | 0.27× |
-| Divide, quotient | 200,000,000 ÷ 40,000,000 | 4,239 | 3,523 | 587.7 | 0.83× | 0.14× |
-| Divide, quotient and remainder | 200,000 ÷ 50,000 | 1.64 | 2.287 | 0.9468 | 1.39× | 0.56× |
-| Divide, quotient and remainder | 10,000,000 ÷ 2,000,000 | 153.7 | 150.7 | 38.81 | 0.98× | 0.25× |
-| Divide, quotient and remainder | 200,000,000 ÷ 40,000,000 | 4,531 | 3,541 | 590.3 | 0.78× | 0.13× |
-| Parse | 1,000 | 0.001583 | 0.002417 | 0.002417 | 1.53× | 1.57× |
-| Parse | 100,000 | 1.053 | 1.37 | 0.5052 | 1.30× | 0.47× |
-| Parse | 1,000,000 | 20.76 | 27.3 | 5.54 | 1.32× | 0.27× |
-| Parse | 50,000,000 | 2,598 | 2,363 | 417.3 | 0.91× | 0.16× |
-| Format | 1,000 | 0.003375 | 0.001958 | 0.001958 | 0.58× | 0.57× |
-| Format | 100,000 | 2.303 | 2.413 | 0.9587 | 1.05× | 0.41× |
-| Format | 1,000,000 | 49.01 | 39.7 | 9.876 | 0.81× | 0.20× |
-| Format | 20,000,000 | 2,103 | 2,205 | 409.2 | 1.05× | 0.19× |
+| Multiply | 1,000 × 1,000 | 0.000917 | 0.000958 | 0.000917 | 1.04× | 1.00× |
+| Multiply | 10,000 × 10,000 | 0.029 | 0.03238 | 0.02225 | 1.12× | 0.76× |
+| Multiply | 100,000 × 100,000 | 0.5905 | 0.6064 | 0.2233 | 1.03× | 0.37× |
+| Multiply | 1,000,000 × 1,000,000 | 8.894 | 8.571 | 1.865 | 0.96× | 0.21× |
+| Multiply | 2,000,000 × 2,000,000 | 20.61 | 19.51 | 5.29 | 0.95× | 0.25× |
+| Multiply | 10,000,000 × 10,000,000 | 213.8 | 120.1 | 14.59 | 0.56× | 0.07× |
+| Multiply | 50,000,000 × 50,000,000 | 665.8 | 600.3 | 149.8 | 0.90× | 0.22× |
+| Multiply | 200,000,000 × 200,000,000 | 2,879 | 2,810 | 671.6 | 0.98× | 0.23× |
+| Multiply | 5,000,000 × 500,000 | 31.03 | 23.75 | 6.243 | 0.77× | 0.20× |
+| Multiply | 200,000,000 × 20,000,000 | 1,980 | 1,572 | 339.2 | 0.79× | 0.17× |
+| Divide, quotient | 200,000 ÷ 50,000 | 1.515 | 1.601 | 0.7903 | 1.06× | 0.52× |
+| Divide, quotient | 10,000,000 ÷ 2,000,000 | 141.5 | 119.6 | 36.6 | 0.84× | 0.26× |
+| Divide, quotient | 200,000,000 ÷ 40,000,000 | 4,323 | 3,321 | 547.9 | 0.77× | 0.13× |
+| Divide, quotient and remainder | 200,000 ÷ 50,000 | 1.683 | 1.737 | 0.8761 | 1.03× | 0.53× |
+| Divide, quotient and remainder | 10,000,000 ÷ 2,000,000 | 150.5 | 123.5 | 38.41 | 0.82× | 0.26× |
+| Divide, quotient and remainder | 200,000,000 ÷ 40,000,000 | 4,642 | 3,540 | 584.4 | 0.76× | 0.13× |
+| Parse | 1,000 | 0.001583 | 0.001166 | 0.001166 | 0.74× | 0.76× |
+| Parse | 100,000 | 1.058 | 1.067 | 0.3805 | 1.01× | 0.36× |
+| Parse | 1,000,000 | 20.38 | 20.2 | 4.376 | 0.99× | 0.22× |
+| Parse | 50,000,000 | 2,648 | 1,993 | 411.1 | 0.75× | 0.16× |
+| Format | 1,000 | 0.003417 | 0.002041 | 0.002 | 0.60× | 0.59× |
+| Format | 100,000 | 2.307 | 2.172 | 0.8673 | 0.94× | 0.38× |
+| Format | 1,000,000 | 49.79 | 39.44 | 9.935 | 0.79× | 0.20× |
+| Format | 20,000,000 | 2,118 | 1,626 | 335.2 | 0.77× | 0.16× |
 
-Full data: [single-thread CSV](docs/benchmarks/2026-12-19-full-6570414-m1-max-single-thread.csv) · [default-build CSV](docs/benchmarks/2026-12-19-full-6570414-m1-max.csv) · [memory CSV](docs/benchmarks/2026-12-19-full-6570414-m1-max-memory.csv) · [all benchmarks](BENCHMARK.md)
+Full data: [single-thread CSV](docs/benchmarks/2026-12-20-full-653ffe9-m1-max-single-thread.csv) · [default-build CSV](docs/benchmarks/2026-12-20-full-653ffe9-m1-max.csv) · [memory CSV](docs/benchmarks/2026-12-20-full-653ffe9-m1-max-memory.csv) · [all benchmarks](BENCHMARK.md)
 
 ## Features
 
