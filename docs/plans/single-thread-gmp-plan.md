@@ -213,3 +213,19 @@ done
 - `estimate` used `Multiply` on limb vectors. A single `std::mt19937_64` seeded with 20261220 filled a `2n`-limb vector then an `n+1`-limb vector for each ascending size. Set the latter's high limb to 1. Compare the full first vector with its top `n+1` limbs against the same second vector. Alternate order for ten rounds of `max(5, floor(50000/n))` calls. Each row is one batch mean. These inputs model operand dimensions only.
 - `div_floor` records the direct probe's best of seven QR calls per method in fixed order. `small` and `handoff` use the small-operator harness's minimum of seven batch means. The `small` size refers to the divisor for division and modulus, with a dividend twice as long. These single invocations are screening evidence.
 - `hash` denotes 288 arithmetic observations matching the GMP runner and [published reference hashes](../benchmarks/2026-12-19-full-6570414-m1-max-gmp-single-thread.csv), including repeated cases. `separate` denotes conversion fixtures checked outside the timer by importing parsed limbs into GMP and comparing with `mpz_set_str`, then checking the full formatted string against the original canonical decimal input. All nine fixtures passed in all four builds. `mpz` denotes a direct GMP value comparison, `identity` a recomposition and remainder check, and `sink` a consumed timing result without a correctness comparison.
+
+## Experiments not adopted (2026-12-20)
+
+Each row was measured on the macOS arm64 serial build (M1 Max, 64-bit limbs), paired against the current build, with the ratio taken as candidate ÷ current. Nothing below changed the defaults.
+
+| Experiment | Setting tried | Result | Decision |
+|---|---|---|---|
+| Inline limbs | 8 instead of 4 | add 5 limbs 0.40×, mul 3 limbs 0.48×; add 1–2 limbs +7%; `sizeof(BigInteger)` 64 → 96 B. Per value in a `vector`: 1-limb +49% RSS, 5–8 limbs −15 to −25%, 9–16 limbs +16–22% | Keep 4 (memory-favouring; decided 2026-12-20) |
+| Toom-3 start | 100 and 200 limbs (current 140) | 100 neutral; 200 +9–11% at 520–580 limbs | Keep 140 |
+| Serial NTT floor | 700 and 800 limbs (current 928) | 800 and 880 limbs +26% and +11% | Keep 928 |
+| Karatsuba leaf | 12 and 16 limbs (current 24) | 16: +3 to +15% at 580–720 limbs; 12: +11 to +27% | Keep 24 |
+| Unrolled rows | assembly rows for 18–24 limbs | kernel probe 0.94–1.00× GMP vs 1.16–1.21× unrolled, but full 520–800 limb products +2–4% | Reverted |
+| Two-row addmul in C++ | `addmul_2` basecase | 1.4–2× slower than the current kernel | Not pursued (needs assembly) |
+| Formatting split | serial Newton split at 8k, 20k and 30k digits (current 13k) | within ±3% across 30k–300k digits | Keep 13k |
+
+The remaining gap at 520–960 limbs sits in the schoolbook leaves and the Toom/Karatsuba combine code, not in these thresholds.
