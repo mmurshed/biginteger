@@ -217,11 +217,38 @@ namespace BigMath
     return CachedPow10(digits);
   }
 
+#ifndef BIGMATH_PARSE_LOW_ZERO_COMBINE
+#define BIGMATH_PARSE_LOW_ZERO_COMBINE 1
+#endif
+
   static std::vector<DataT> CombineDecimalHalves(std::vector<DataT> const &high,
                                                  std::vector<DataT> const &low,
                                                  SizeT lowDigits)
   {
     detail::DecimalConversionScope conversion;
+#if BIGMATH_PARSE_LOW_ZERO_COMBINE
+    if constexpr (CurrentBase == Base2_64)
+    {
+      // 10^d = 2^d * 5^d has at least 64k trailing zero bits, k = floor(d/64),
+      // so 10^d = B^k * P with P = 10^d / B^k. The product high * P is shorter
+      // than high * 10^d by k limbs, and it sits at limb offset k.
+      const std::vector<DataT> &pow = CachedPow10(lowDigits);
+      const SizeT k = std::min<SizeT>(lowDigits / 64, (SizeT)pow.size() - 1);
+      std::span<const DataT> shifted(pow.data() + k, pow.size() - k);
+      std::vector<DataT> prod = detail::MultiplyLimbs(
+          std::span<const DataT>(high), shifted, CurrentBase);
+      std::vector<DataT> result(k, 0);
+      result.insert(result.end(), prod.begin(), prod.end());
+      if (result.size() < low.size())
+        result.resize(low.size(), 0);
+      const DataT carry = LimbKernel::AddInPlace(result.data(), (SizeT)result.size(),
+                                                low.data(), (SizeT)low.size());
+      if (carry)
+        result.push_back(carry);
+      TrimZerosToOne(result);
+      return result;
+    }
+#endif
     std::vector<DataT> result = Multiply(high, CachedPow10(lowDigits), CurrentBase);
     if constexpr (CurrentBase == Base2_64)
     {
