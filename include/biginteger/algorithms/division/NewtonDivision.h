@@ -2,6 +2,7 @@
 #define NEWTON_DIVISION
 
 #include <algorithm>
+#include <cmath>
 #include <bit>
 #include <cstring>
 #include <span>
@@ -845,6 +846,65 @@ namespace BigMath
       return {std::move(quotient), std::move(rem)};
     }
 
+    // Division with a reciprocal of only the divisor's leading limbs, in blocks
+    // of `width` quotient limbs (the shape of GMP's mu_div_qr). `a` and `b` are
+    // normalized, 64-bit limbs, width < b.size(), a.size() >= b.size().
+    //
+    // With k = width + 1, D = the top k limbs of b and R = its reciprocal, a
+    // block divides N = rem * B^w + (next w limbs of a), w <= width, N < b * B^w.
+    // Its estimate is floor(top(N) * R / B^..), where top(N) keeps the leading
+    // w + 1 limbs. b >= B^n / 2 bounds each error in units of the quotient:
+    // replacing b by D adds less than 2/B, R short by at most 3 removes less
+    // than 3/B, the dropped limbs of N remove less than 2/B and the floor less
+    // than 1. The estimate is therefore within 1 of the block's quotient.
+    static bool DivideByLeadingReciprocal(
+        std::span<const DataT> a, std::span<const DataT> b, SizeT width,
+        std::vector<DataT> &quotient, std::vector<DataT> &rem)
+    {
+      const SizeT n = (SizeT)b.size(), na = (SizeT)a.size();
+      const SizeT k = width + 1;
+      const std::vector<DataT> R = ApproxReciprocalLimbs(b.last(k), false);
+      static const std::vector<DataT> one{1};
+
+      quotient.assign(na - n + 1, 0);
+      rem.assign(a.end() - n, a.end());
+      if (Compare(rem, b) >= 0)
+      {
+        rem = detail::SubtractLimbs(rem, b, CurrentBase);
+        quotient[na - n] = 1;
+      }
+      TrimZerosToOne(rem);
+
+      HeldOperands held;
+      std::vector<DataT> chunk, q, product;
+      for (SizeT pos = na - n; pos > 0;)
+      {
+        const SizeT w = pos % width ? pos % width : width;
+        pos -= w;
+        chunk.assign(n + w, 0);
+        std::copy_n(a.data() + pos, w, chunk.data());
+        std::copy(rem.begin(), rem.end(), chunk.begin() + w);
+
+        // N / b ~ (N / B^(n-k)) * R / B^(2k), and n - 1 more low limbs of N go.
+        product = detail::MultiplyLimbs(std::span<const DataT>(chunk).last(w + 1), R, CurrentBase, &held.reciprocal);
+        const SizeT drop = k + 1;
+        if (product.size() > drop)
+          q.assign(product.begin() + drop, product.end());
+        else
+          q.assign(1, 0);
+        TrimZerosToOne(q);
+        TrimZerosToOne(chunk);
+        if (!RemainderAndFixups(chunk, b, q, rem, 4, &held.divisor))
+          return false;
+        TrimZerosToOne(q);
+        TrimZerosToOne(rem);
+        if (q.size() > w)
+          return false;
+        std::copy(q.begin(), q.end(), quotient.begin() + pos);
+      }
+      return true;
+    }
+
   public:
     class Divider
     {
@@ -995,6 +1055,83 @@ namespace BigMath
 
       std::vector<DataT> R = ApproxReciprocalLimbs(b_norm, need_high_precision);
       return DivideNormalizedWithReciprocal(a, b, base, shift, a_norm, b_norm, R, computeRemainder);
+    }
+
+    // Block width for DivideInBlocks, chosen from a cost model of its products
+    // (transform lengths from ProductTransformLength, fitted to the serial
+    // arm64 timings: predicted and measured block times agree within a few
+    // percent, and the model's pick matched the best measured width on every
+    // shape tried). Returns 0 when no width is smaller than the divisor.
+    static SizeT BlockWidthFor(SizeT na, SizeT nb)
+    {
+      auto t = [](double len) -> double { return len * (0.45 * std::log2(len) + 1.6); };
+      auto product = [&t](SizeT la, SizeT lb) -> double {
+        if (la == 0 || lb == 0) return 0;
+        if (std::min(la, lb) < 400) return 32000.0 * std::pow((double)std::min(la, lb) / 520, 1.5) * ((double)std::max(la, lb) / std::min(la, lb));
+        return 3.0 * t((double)NttCrt::ProductTransformLength(la, lb, Base2_64));
+      };
+      auto cycle = [&](SizeT q, SizeT n) -> double {
+        const double c = (double)std::bit_ceil(2ull * (n + 2));
+        const double l = (double)std::bit_ceil(2ull * (n + q));
+        if (q + n >= 800 && c < l) return 3.0 * t(c);
+        return product(q, n);
+      };
+      auto reciprocal = [&](SizeT k) {
+        double c = 2000;
+        for (SizeT m = k; m > 32;)
+        {
+          const SizeT cur = (m + 3) / 2, e = m - cur;
+          c += product(m, cur + 1) + product(e + 4, e + 4) + 6.0 * m;
+          m = cur;
+        }
+        return c;
+      };
+      const SizeT delta = na - nb;
+      SizeT best = 0;
+      double bestCost = 0;
+      for (SizeT k = 1; k <= 12; ++k)
+      {
+        const SizeT w = (delta + k - 1) / k;
+        if (w < 300 || w + 1 >= nb) continue;
+        double cost = reciprocal(w + 1);
+        for (SizeT pos = delta, i = 0; pos > 0; ++i)
+        {
+          const SizeT bw = pos % w ? pos % w : w;
+          pos -= bw;
+          cost += product(bw + 1, w + 1) + cycle(bw, nb) + 4.0 * (nb + bw);
+        }
+        if (best == 0 || cost < bestCost) { best = w; bestCost = cost; }
+      }
+      return best;
+    }
+
+    // DivideInBlocks with the width from BlockWidthFor. Returns false (no
+    // result) when the model has no width to offer.
+    static bool DivideInBlocksAuto(std::span<const DataT> a, std::span<const DataT> b,
+                                   std::vector<DataT> &quotient, std::vector<DataT> &remainder)
+    {
+      const SizeT width = BlockWidthFor((SizeT)a.size(), (SizeT)b.size());
+      if (width == 0) return false;
+      auto qr = DivideInBlocks(a, b, width);
+      quotient = std::move(qr.first);
+      remainder = std::move(qr.second);
+      return true;
+    }
+
+    // Quotient and remainder through DivideByLeadingReciprocal.
+    static std::pair<std::vector<DataT>, std::vector<DataT>> DivideInBlocks(
+        std::span<const DataT> a, std::span<const DataT> b, SizeT width)
+    {
+      const Int shift = NormalizationShiftBits(b.back(), LimbBits);
+      std::vector<DataT> shiftedA, shiftedB, quotient, rem;
+      const auto a_norm = Normalize(a, shift, LimbBits, shiftedA);
+      const auto b_norm = Normalize(b, shift, LimbBits, shiftedB);
+      if (!DivideByLeadingReciprocal(a_norm, b_norm, width, quotient, rem))
+        return Fallback(a, b, Base2_64, true);
+      TrimZerosToOne(quotient);
+      ShiftRightBitsInPlace(rem, shift, LimbBits);
+      TrimZerosToOne(rem);
+      return {std::move(quotient), std::move(rem)};
     }
 
     static std::vector<DataT> Divide(std::vector<DataT> const &a, std::vector<DataT> const &b, BaseT base)

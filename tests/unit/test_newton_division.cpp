@@ -353,3 +353,35 @@ REGISTER_TEST(NewtonDivision, RecursiveLeadingBlock)
 }
 
 #endif
+
+REGISTER_TEST(NewtonDivision, BlockwiseMatchesFullDivision)
+{
+  std::mt19937_64 gen(0xB10C4ULL);
+  for (SizeT n : {301, 700, 1100})
+    for (int kind = 0; kind < 5; ++kind)
+      for (SizeT extra : {n, 2 * n + 3, 3 * n - 1})
+      {
+        auto b = Divisor(n, kind, gen);
+        if (kind == 0)
+          b.back() >>= 13; // a normalization shift
+        std::vector<DataT> a(n + extra);
+        for (auto &x : a) x = gen();
+        const auto ref = FastDivision::DivideAndRemainder(a, b, Base2_64, true);
+        const SizeT delta = (SizeT)a.size() - n;
+        const SizeT widths[] = {300, delta / 3 + 1, delta / 2 + 1, delta};
+        for (SizeT w : widths)
+        {
+          if (w < 2 || w + 1 >= n)
+            continue;
+          const auto got = NewtonDivision::DivideInBlocks(a, b, w);
+          ASSERT_TRUE(Trimmed(got.first) == Trimmed(ref.first));
+          ASSERT_TRUE(Trimmed(got.second) == Trimmed(ref.second));
+        }
+        const auto automatic = NewtonDivision::BlockWidthFor((SizeT)a.size(), n);
+        if (automatic != 0)
+        {
+          const auto got = NewtonDivision::DivideInBlocks(a, b, automatic);
+          ASSERT_TRUE(Trimmed(got.first) == Trimmed(ref.first));
+        }
+      }
+}
