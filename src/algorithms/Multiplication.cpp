@@ -9,6 +9,7 @@
 #include <algorithm>
 #include "biginteger/algorithms/Squaring.h"
 #include "biginteger/algorithms/multiplication/FermatOuterMultiplication.h"
+#include "biginteger/algorithms/multiplication/NTTMultiplicationAvx2.h"
 #include "biginteger/common/Parallel.h"
 
 namespace BigMath
@@ -83,6 +84,12 @@ namespace BigMath
 
     if (ClassicProductShape(minSize, maxSize))
       return ClassicMultiplication::MultiplyLimbs(a, b, base);
+
+#if BIGMATH_AVX2_NTT_ACTIVE
+    // A held spectrum belongs to the integer transform; keep that path for it.
+    if (!held && base == Base2_64 && NTTMultiplicationAvx2::Preferred(minSize, maxSize))
+      return NTTMultiplicationAvx2::Multiply(a, b);
+#endif
 
     const auto path = ChooseProductPath(minSize, maxSize, base == Base2_64 && !sameOperand);
 #if BIGMATH_NTT_CRT

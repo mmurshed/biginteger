@@ -8,6 +8,7 @@
 
 #include "biginteger/common/Parallel.h"
 #include "biginteger/algorithms/multiplication/NTTMultiplicationCrt.h"
+#include "biginteger/algorithms/multiplication/NTTMultiplicationAvx2.h"
 
 namespace BigMath
 {
@@ -26,6 +27,11 @@ namespace BigMath
 
     if (a.size() == 1)
       return ClassicSquare::SquareLimbs(a, base);
+
+#if BIGMATH_AVX2_NTT_ACTIVE
+    if (base == Base2_64 && NTTMultiplicationAvx2::PreferredSquare(a.size()))
+      return NTTMultiplicationAvx2::Square(a);
+#endif
 
     if (a.size() < NTT_SQUARE_THRESHOLD)
       return KaratsubaSquare::SquareLimbs(a, base);
