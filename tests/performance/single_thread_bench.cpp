@@ -15,6 +15,7 @@
 // One CSV row per case on stdout. tests/performance/paired_bench.py alternates
 // two builds of this program and summarizes the paired ratios.
 #include <gmp.h>
+#include "biginteger/algorithms/multiplication/NTTMultiplicationCrt.h"
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -344,7 +345,22 @@ int main(int argc, char **argv)
     for (const auto &c : prefix)
       Run(c, opt, false);
     for (const auto &c : cases)
+    {
+#if BIGMATH_NTT_DIAGNOSTICS
+      BigMath::NttCrt::Diag() = {};
+#endif
       Run(c, opt, true);
+#if BIGMATH_NTT_DIAGNOSTICS
+      const auto &d = BigMath::NttCrt::Diag();
+      std::fprintf(stderr, "diag,%s,planeAllocations=%ld,planeBytes=%llu,full=%ld,truncated=%ld,serialTruncated=%ld",
+                   c.text.c_str(), d.planeAllocations, d.planeBytes, d.fullTransforms,
+                   d.truncatedTransforms, d.serialTruncated);
+      for (int k = 0; k < 40; ++k)
+        if (d.lengthLog2[k])
+          std::fprintf(stderr, ",2^%d=%ld", k - 1, d.lengthLog2[k]);
+      std::fprintf(stderr, "\n");
+#endif
+    }
   }
   catch (const std::exception &e)
   {

@@ -2013,10 +2013,36 @@ namespace BigMath
     // long, as did later, longer ones that reused the block. The extra capacity
     // is never touched, so it takes address space but no memory. Above 64 MiB a
     // plane keeps its exact size.
+    // Opt-in counters (BIGMATH_NTT_DIAGNOSTICS=1), compiled out otherwise. Per
+    // thread: plane reallocations and the bytes they reserve, and transforms by
+    // kind and by log2 of transform length. The bench prints and resets them
+    // per case.
+#ifndef BIGMATH_NTT_DIAGNOSTICS
+#define BIGMATH_NTT_DIAGNOSTICS 0
+#endif
+#if BIGMATH_NTT_DIAGNOSTICS
+    struct Diagnostics
+    {
+      long planeAllocations = 0;
+      unsigned long long planeBytes = 0;
+      long fullTransforms = 0, truncatedTransforms = 0, serialTruncated = 0;
+      long lengthLog2[40] = {};
+    };
+    inline Diagnostics &Diag()
+    {
+      static thread_local Diagnostics d;
+      return d;
+    }
+#define BIGMATH_NTT_DIAG(stmt) do { stmt; } while (0)
+#else
+#define BIGMATH_NTT_DIAG(stmt) do { } while (0)
+#endif
+
     inline void ResizePlane(std::vector<UInt> &plane, SizeT count)
     {
       if (count > plane.capacity())
       {
+        BIGMATH_NTT_DIAG((++Diag().planeAllocations, Diag().planeBytes += (unsigned long long)count * sizeof(UInt)));
         std::vector<UInt>().swap(plane);
         if (count >= (SizeT)1 << 18 && count <= (SizeT)1 << 24)
           plane.reserve(std::bit_ceil((size_t)count));
@@ -2064,6 +2090,7 @@ namespace BigMath
                                     std::vector<UInt> &fb1, std::vector<UInt> &fb2, std::vector<UInt> &fb3,
                                     const Plan<F1> &plan1, const Plan<F2> &plan2, const Plan<F3> &plan3)
     {
+      BIGMATH_NTT_DIAG((++Diag().fullTransforms, ++Diag().lengthLog2[std::bit_width((unsigned long long)n)]));
       ResizePlane(fa1, n);
       ResizePlane(fa2, n);
       ResizePlane(fa3, n);
@@ -2495,6 +2522,7 @@ namespace BigMath
                                      std::vector<UInt> &fb1, std::vector<UInt> &fb2, std::vector<UInt> &fb3,
                                      const Plan<F1> &plan1, const Plan<F2> &plan2, const Plan<F3> &plan3)
     {
+      BIGMATH_NTT_DIAG((++Diag().truncatedTransforms, ++Diag().lengthLog2[std::bit_width((unsigned long long)H + (unsigned long long)L)]));
       const SizeT len = (SizeT)H + (SizeT)L;
       ResizePlane(fa1, len);
       ResizePlane(fa2, len);
@@ -4213,6 +4241,7 @@ namespace BigMath
                                std::vector<UInt> &f1, std::vector<UInt> &f2, std::vector<UInt> &f3,
                                std::vector<UInt> &fb, std::vector<UInt> &scratch)
     {
+      BIGMATH_NTT_DIAG((++Diag().serialTruncated, ++Diag().lengthLog2[std::bit_width((unsigned long long)H + (unsigned long long)L)]));
       const SizeT len = (SizeT)H + (SizeT)L;
       ResizePlane(f1, len);
       ResizePlane(f2, len);
