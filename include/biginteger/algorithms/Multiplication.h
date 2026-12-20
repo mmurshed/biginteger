@@ -120,7 +120,9 @@ namespace BigMath
 
   namespace detail
   {
-    std::vector<DataT> MultiplyLimbs(std::span<const DataT> a, std::span<const DataT> b, BaseT base);
+    // `held`, if given, keeps b's transforms for the next product with the same b.
+    std::vector<DataT> MultiplyLimbs(std::span<const DataT> a, std::span<const DataT> b, BaseT base,
+                                     NttCrt::HeldSpectrum *held = nullptr);
 
     inline bool ClassicProductShape(SizeT shorter, SizeT longer)
     {

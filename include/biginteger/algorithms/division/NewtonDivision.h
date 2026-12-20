@@ -84,7 +84,17 @@ namespace BigMath
       return count;
     }
 
+    // Number of times this thread skipped the last remainder product of a
+    // quotient-only division.
+    static long &SkippedRemainderCount()
+    {
+      static thread_local long count = 0;
+      return count;
+    }
+
   private:
+    static constexpr DataT QuotientGuardMargin = 16;
+
     static std::pair<std::vector<DataT>, std::vector<DataT>> Fallback(
         std::span<const DataT> a, std::span<const DataT> b, BaseT base, bool computeRemainder)
     {
@@ -522,13 +532,14 @@ namespace BigMath
         SizeT L,
         std::vector<DataT> &Q,
         std::vector<DataT> &rem,
-        int fixupLimit)
+        int fixupLimit,
+        NttCrt::HeldSpectrum *held)
     {
       SizeT n = (SizeT)b_norm.size();
       const DataT maxLimb = (CurrentBase == Base2_64) ? (DataT)~0ULL : (DataT)0xFFFFFFFFULL;
       const std::vector<DataT> M(L, maxLimb); // B^L − 1
 
-      std::vector<DataT> W = NttCrt::MultiplyMod2km1(Q, b_norm, L, CurrentBase);
+      std::vector<DataT> W = NttCrt::MultiplyMod2km1(Q, b_norm, L, CurrentBase, held);
 
       // chunk mod M: fold the limbs above L back onto the low L (B^L ≡ 1).
       std::vector<DataT> cm(chunk.begin(), chunk.begin() + std::min((SizeT)chunk.size(), L));
@@ -583,7 +594,8 @@ namespace BigMath
         std::span<const DataT> b_norm,
         std::vector<DataT> &Q,
         std::vector<DataT> &rem,
-        int fixupLimit)
+        int fixupLimit,
+        NttCrt::HeldSpectrum *held)
     {
       SizeT n = (SizeT)b_norm.size();
 
@@ -594,15 +606,18 @@ namespace BigMath
         ULong nCyc = std::bit_ceil((ULong)(n + 2) * c);
         ULong nLinear = std::bit_ceil(((ULong)Q.size() + n) * c);
         SizeT L = (SizeT)(nCyc / c);
-        if (Q.size() + n >= BIGMATH_CYCLIC_NTT_THRESHOLD &&
+        const SizeT cyclicFloor = held && ParallelNumThreads() == 1
+            ? std::min<SizeT>(BIGMATH_CYCLIC_NTT_THRESHOLD, 2 * (SizeT)BIGMATH_NTT_HELD_MIN_LIMBS)
+            : (SizeT)BIGMATH_CYCLIC_NTT_THRESHOLD;
+        if (Q.size() + n >= cyclicFloor &&
             nCyc < nLinear && nCyc <= (1u << 26) &&
             Q.size() <= L)
-          return WrappedRemainder(chunk, b_norm, L, Q, rem, fixupLimit);
+          return WrappedRemainder(chunk, b_norm, L, Q, rem, fixupLimit, held);
       }
 #endif
 
       std::vector<DataT> &QB = Scratch().v2;
-      QB = detail::MultiplyLimbs(Q, b_norm, CurrentBase);
+      QB = detail::MultiplyLimbs(Q, b_norm, CurrentBase, held);
 
       static const std::vector<DataT> one{1};
 
@@ -628,10 +643,24 @@ namespace BigMath
       return true;
     }
 
-    // The quotient and normalized remainder are valid on success.
+    // Transforms that the blocks of one division share. A product that a
+    // division runs once would only pay to store them.
+    struct HeldOperands
+    {
+      NttCrt::HeldSpectrum reciprocal, divisor;
+    };
+
+    // The quotient and normalized remainder are valid on success. With
+    // `guarded`, the caller drops the lowest limb of the quotient and does not
+    // want the remainder. The estimate is below the quotient by less than 6:
+    // up to 4 from the reciprocal, which is short by less than 4 units, and up
+    // to 1 each from the dropped dividend limbs and the final floor. So unless
+    // the lowest limb is about to wrap, the limbs above it are already exact,
+    // and the product that gives the remainder is left out.
     static bool DivideChunk(
         std::span<const DataT> chunk, std::span<const DataT> b_norm,
-        std::span<const DataT> R, std::vector<DataT> &Q, std::vector<DataT> &rem)
+        std::span<const DataT> R, std::vector<DataT> &Q, std::vector<DataT> &rem,
+        HeldOperands *held = nullptr, bool guarded = false)
     {
       SizeT n = (SizeT)b_norm.size();
       std::vector<DataT> &CR = Scratch().v0;
@@ -664,7 +693,7 @@ namespace BigMath
         if (attempt == 0)
         {
           SizeT sh = (SizeT)chunk.size() - (n + 1);
-          CR = detail::MultiplyLimbs(chunk.subspan(sh), R, CurrentBase);
+          CR = detail::MultiplyLimbs(chunk.subspan(sh), R, CurrentBase, held ? &held->reciprocal : nullptr);
           drop = 2 * n - sh;
         }
         else
@@ -679,7 +708,13 @@ namespace BigMath
           Q.assign(1, 0);
         TrimZerosToOne(Q);
 
-        if (RemainderAndFixups(chunk, b_norm, Q, rem, attempt == 0 ? 12 : 8))
+        if (guarded && Q[0] >= QuotientGuardMargin && Q[0] <= ~(DataT)0 - QuotientGuardMargin)
+        {
+          ++SkippedRemainderCount();
+          return true;
+        }
+
+        if (RemainderAndFixups(chunk, b_norm, Q, rem, attempt == 0 ? 12 : 8, held ? &held->divisor : nullptr))
         {
           TrimZerosToOne(Q);
           TrimZerosToOne(rem);
@@ -702,6 +737,22 @@ namespace BigMath
         bool computeRemainder = true)
     {
       SizeT n = (SizeT)b_norm.size();
+
+      // A quotient without a remainder: divide a·B instead and drop the lowest
+      // quotient limb, floor(floor(a·B / b) / B) = floor(a / b). See DivideChunk.
+      const bool guarded = !computeRemainder && BIGMATH_LIMB_64 && base == Base2_64;
+      std::vector<DataT> widened;
+      if (guarded)
+      {
+        widened.resize(a_norm.size() + 1);
+        std::copy(a_norm.begin(), a_norm.end(), widened.begin() + 1);
+        a_norm = widened;
+      }
+      const auto dropGuard = [guarded](std::vector<DataT> &quotient) {
+        if (!guarded) return;
+        quotient.erase(quotient.begin());
+        if (quotient.empty()) quotient.push_back(0);
+      };
       SizeT na = (SizeT)a_norm.size();
 
       // Two paths:
@@ -718,9 +769,10 @@ namespace BigMath
       if (!blockwise)
       {
         std::vector<DataT> quotient;
-        if (!DivideChunk(a_norm, b_norm, R, quotient, rem))
+        if (!DivideChunk(a_norm, b_norm, R, quotient, rem, nullptr, guarded))
           return Fallback(a, b, base, computeRemainder);
 
+        dropGuard(quotient);
         if (!computeRemainder)
           return {std::move(quotient), std::vector<DataT>{}};
         ShiftRightBitsInPlace(rem, shift, LimbBitsFor(base));
@@ -738,6 +790,7 @@ namespace BigMath
       std::vector<DataT> quotient(na - n + 1);
       auto &qBlock = Scratch().v1;
       bool is_first = true;
+      HeldOperands held;
 
       // Short leading block: schoolbook (see BIGMATH_NEWTON_SCHOOLBOOK_HEAD).
       // b_norm is normalized, so FastDivision divides it as it stands.
@@ -746,6 +799,8 @@ namespace BigMath
       const bool recursiveHead =
           BIGMATH_NEWTON_DC_HEAD && base == Base2_64 && !schoolbookHead &&
           (first_chunk_size - n) * (n < 4096 ? 2 : n < 10240 ? 3 : 4) <= n;
+
+      const bool reuse = pos_low / n + (schoolbookHead || recursiveHead ? 0 : 1) >= 2;
 
       while (true)
       {
@@ -758,7 +813,7 @@ namespace BigMath
           qBlock = std::move(head.first);
           rem = std::move(head.second);
         }
-        else if (!DivideChunk(chunk, b_norm, R, qBlock, rem))
+        else if (!DivideChunk(chunk, b_norm, R, qBlock, rem, reuse ? &held : nullptr, guarded && pos_low == 0))
           return Fallback(a, b, base, computeRemainder);
 
         // Every later block consumes exactly n dividend limbs. The
@@ -781,6 +836,7 @@ namespace BigMath
         chunk = chunkStorage;
       }
 
+      dropGuard(quotient);
       TrimZerosToOne(quotient);
       if (!computeRemainder)
         return {std::move(quotient), std::vector<DataT>{}};
