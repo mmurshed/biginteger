@@ -20,7 +20,8 @@ gh run download RUN_ID --pattern 'survey-*' --dir survey
 ```
 
 The packages run on any x86-64 processor, so by default the workflow builds
-without BMI2 and AVX2. The assembly multiply rows need BMI2, and the compiler
+without BMI2 and AVX2. The assembly multiply rows need BMI2. Such a build
+asks the CPU at startup and uses them where it can, but the compiler
 can only vectorize loops for AVX2 when it may use it. Add `-f cpu=x86-64-v3` to either stage to measure builds that have them.
 A profile header can keep separate values for the two with `#ifdef __BMI2__`.
 

@@ -11,6 +11,7 @@
 #include <random>
 #include <vector>
 
+#include "biginteger/algorithms/multiplication/ToomKernels.h"
 #include "biginteger/common/LimbKernels.h"
 
 using namespace BigMath;
@@ -274,6 +275,45 @@ REGISTER_TEST(LimbKernels, IgnoredCarryStillWrites)
     LimbKernel::SubMul1(got.data(), a.data(), n, m);
     ASSERT_TRUE(b == got);
   }
+}
+
+REGISTER_TEST(LimbKernels, AddLsh1MatchesReference)
+{
+  std::mt19937_64 gen(0xADD15ULL);
+  for (SizeT n = 1; n <= 41; ++n)
+    for (int ka = 0; ka < 4; ++ka)
+      for (int kb = 0; kb < 4; ++kb)
+      {
+        auto a = Pattern(n, ka, gen), b = Pattern(n, kb, gen);
+        std::vector<DataT> ref = a;
+        const DataT top = RefAddMul1(ref, b, 2);
+
+        std::vector<DataT> got(n, 0x5555555555555555ULL);
+        ASSERT_EQ(top, ToomKernel::AddLsh1N(got.data(), a.data(), b.data(), n));
+        ASSERT_TRUE(ref == got);
+        got = a;
+        ASSERT_EQ(top, ToomKernel::AddLsh1N(got.data(), got.data(), b.data(), n));
+        ASSERT_TRUE(ref == got);
+        got = b;
+        ASSERT_EQ(top, ToomKernel::AddLsh1N(got.data(), a.data(), got.data(), n));
+        ASSERT_TRUE(ref == got);
+      }
+}
+
+REGISTER_TEST(LimbKernels, DivExact3InvertsMultiplication)
+{
+  std::mt19937_64 gen(0xD173ULL);
+  for (SizeT n = 1; n <= 41; ++n)
+    for (int kind = 0; kind < 4; ++kind)
+      for (int rep = 0; rep < 8; ++rep)
+      {
+        auto q = Pattern(n, kind, gen);
+        q[n - 1] /= 4; // so that 3q fits in n limbs
+        std::vector<DataT> r(n, 0);
+        ASSERT_EQ((DataT)0, RefAddMul1(r, q, 3));
+        ToomKernel::DivExact3(r.data(), n);
+        ASSERT_TRUE(q == r);
+      }
 }
 
 REGISTER_TEST(LimbKernels, ShiftsMatchReference)

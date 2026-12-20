@@ -6,12 +6,12 @@
  * often around each limb. Here the loops count with lea and dec, which leave
  * the carry flag alone.
  *
- * BIGMATH_X86_ASM       AddN and SubN, on any x86-64
- * BIGMATH_X86_ASM_MULX  Mul1, AddMul1 and SubMul1, which need mulx (BMI2:
- *                       -march=x86-64-v3, haswell or native on such a CPU)
+ * AddN and SubN run on any x86-64. Mul1, AddMul1 and SubMul1 need mulx (BMI2).
+ * A build that targets BMI2 (-march=x86-64-v3, haswell or native on such a CPU)
+ * calls them directly; any other build asks the CPU once, at startup, and
+ * falls back to the portable loops. HasMulx() answers for both.
  *
- * Both follow from the target. -DBIGMATH_X86_ASM=0 turns both off. They are
- * off under AddressSanitizer, MemorySanitizer and ThreadSanitizer too, which
+ * -DBIGMATH_X86_ASM=0 turns all five off. They are off under AddressSanitizer, MemorySanitizer and ThreadSanitizer too, which
  * cannot see the memory that assembly reads and writes.
  *
  * Every block is volatile: callers may ignore the returned carry, and GCC
@@ -42,11 +42,8 @@
 #define BIGMATH_X86_ASM 1
 #endif
 
-#undef BIGMATH_X86_ASM_MULX
-#if BIGMATH_X86_ASM && defined(__BMI2__)
-#define BIGMATH_X86_ASM_MULX 1
-#else
-#define BIGMATH_X86_ASM_MULX 0
+#if BIGMATH_X86_ASM && !defined(__BMI2__)
+#include <cpuid.h>
 #endif
 
 #if BIGMATH_X86_ASM
@@ -56,6 +53,22 @@ namespace BigMath
   {
     namespace X86
     {
+#if defined(__BMI2__)
+      static constexpr bool HasMulx() { return true; }
+#else
+      inline bool DetectMulx()
+      {
+        unsigned a = 0, b = 0, c = 0, d = 0;
+        return __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & (1u << 8));
+      }
+
+      // False until its initializer has run, so a product formed during static
+      // initialization may take the loops, which give the same result.
+      inline const bool MulxSupported = DetectMulx();
+
+      static inline bool HasMulx() { return MulxSupported; }
+#endif
+
       // r[0..n) = a[0..n) + b[0..n) + carry, carry 0 or 1. Returns the carry out.
       static inline DataT AddN(DataT *r, const DataT *a, const DataT *b, SizeT n, DataT carry)
       {
@@ -150,7 +163,8 @@ namespace BigMath
         return borrow;
       }
 
-#if BIGMATH_X86_ASM_MULX
+      // Mul1, AddMul1 and SubMul1 may run only where HasMulx() holds.
+
       // r[0..n) = a[0..n) * b. Returns the high limb. The high half of each
       // product is added to the low half of the next in one chain.
       static inline DataT Mul1(DataT *r, const DataT *a, SizeT n, DataT b)
@@ -309,7 +323,6 @@ namespace BigMath
           : "cc", "memory");
         return high;
       }
-#endif
     }
   }
 }
