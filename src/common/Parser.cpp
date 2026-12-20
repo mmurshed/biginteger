@@ -217,6 +217,9 @@ namespace BigMath
     return CachedPow10(digits);
   }
 
+#ifndef BIGMATH_TOSTR_LOW_ZERO_SPLIT
+#define BIGMATH_TOSTR_LOW_ZERO_SPLIT 1
+#endif
 #ifndef BIGMATH_PARSE_LOW_ZERO_COMBINE
 #define BIGMATH_PARSE_LOW_ZERO_COMBINE 1
 #endif
@@ -749,6 +752,26 @@ namespace BigMath
     {
       if (e.divider && e.digits >= newtonMinDigits)
         return e.divider->DivideAndRemainderLimbs(n);
+#if BIGMATH_TOSTR_LOW_ZERO_SPLIT
+      if constexpr (CurrentBase == Base2_64)
+      {
+        // 10^d = B^k * P with k = floor(d/64) (see CombineDecimalHalves).
+        // With n = H * B^k + L, L < B^k: n / 10^d = H / P, and the
+        // remainder is (H mod P) * B^k + L. The division is k limbs shorter
+        // in both operands.
+        const SizeT k = std::min<SizeT>(e.digits / 64, (SizeT)e.value.size() - 1);
+        if (k > 0 && n.size() > k)
+        {
+          std::span<const DataT> high(n.data() + k, n.size() - k);
+          std::span<const DataT> shifted(e.value.data() + k, e.value.size() - k);
+          auto [q, r] = detail::DivideAndRemainderLimbs(high, shifted, CurrentBase, true);
+          std::vector<DataT> rem(n.begin(), n.begin() + k);
+          rem.insert(rem.end(), r.begin(), r.end());
+          TrimZerosToOne(rem);
+          return {std::move(q), std::move(rem)};
+        }
+      }
+#endif
       return detail::DivideAndRemainderLimbs(n, e.value, CurrentBase, true);
     }
 
