@@ -15,7 +15,16 @@
 // One CSV row per case on stdout. tests/performance/paired_bench.py alternates
 // two builds of this program and summarizes the paired ratios.
 #include <gmp.h>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+// windows.h must come before psapi.h.
+#include <windows.h>
+#include <psapi.h>
+#else
 #include <sys/resource.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -180,12 +189,19 @@ namespace
 
   double PeakRssMiB()
   {
+#if defined(_WIN32)
+    PROCESS_MEMORY_COUNTERS counters{};
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof counters))
+      return 0;
+    return (double)counters.PeakWorkingSetSize / (1024.0 * 1024.0);
+#else
     rusage usage{};
     getrusage(RUSAGE_SELF, &usage);
 #ifdef __APPLE__
     return (double)usage.ru_maxrss / (1024.0 * 1024.0);
 #else
     return (double)usage.ru_maxrss / 1024.0;
+#endif
 #endif
   }
 
