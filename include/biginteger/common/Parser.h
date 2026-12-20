@@ -4,7 +4,7 @@
  * Architectural overview lives in STRING_CONVERSION.md. Brief:
  *
  *   Parsing:
- *     ParseUnsignedLinear      — 18-digit chunk accumulation, O(L²) but tight
+ *     ParseUnsignedLinear      — chunk accumulation (19 digits on 64-bit limbs, else 18), O(L²) but tight
  *     ParseUnsignedDivideConquer — D&C using cached Pow10, O(M(L) · log L)
  *
  *   Formatting:

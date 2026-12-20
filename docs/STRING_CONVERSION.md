@@ -113,31 +113,23 @@ For inputs up to `DecimalDcThreshold = 2 048 digits`, the parser uses a straight
    return r
 ```
 
-Concretely (paraphrased from `ParseUnsignedLinear` in `src/common/Parser.cpp`):
+With 64-bit limbs the chunk is 19 digits, the most one limb can hold. `ParseLinearLimbs64` in `src/common/Parser.cpp` allocates `ceil(L / 19)` limbs once and works in place (the 32-bit layout keeps the 18-digit loop above, with `ClassicMultiplication::MultiplyTo` and `AddTo`):
 
 ```cpp
-vector<DataT> r;
-r.reserve(len / 9 + 2);          // rough size hint for the final BigInteger
-r.push_back(0);
-
-SizeT remainder = len % Base10_18_Zeroes;
-Int pos = start;
-
-if (remainder > 0) {
-    ULong chunk = ParseChunk(num, pos, remainder);
-    pos += (Int)remainder;
-    AddTo(r, chunk, CurrentBase);
-}
-
-while (pos <= end) {
-    ULong chunk = ParseChunk(num, pos, Base10_18_Zeroes);
-    pos += (Int)Base10_18_Zeroes;
-    ClassicMultiplication::MultiplyTo(r, Base10_18, CurrentBase);  // r ← r · 10¹⁸
-    AddTo(r, chunk, CurrentBase);                                   // r ← r + chunk
+limbs[0] = ParseChunk(num, start, head);              // 1 to 19 leading digits
+for (each full 19-digit chunk) {
+    DataT carry = ParseChunk(...);
+    DataT high  = LimbKernel::Mul1(limbs, limbs, size, Base10_19);  // assembly row
+    /* add carry from limb 0 upward, stopping once it dies */
+    if (high + carry) limbs[size++] = high + carry;
 }
 ```
 
-Cost: O(L / 18) multi-precision scalar-multiplications, each O(|r|) ≈ O(L / 9.6) limbs. Total O(L²) for L decimal digits. Acceptable up to a few thousand digits; quickly painful above that.
+`ParseChunk` converts eight digits at a time within one 64-bit word on little-endian targets, then finishes digit by digit.
+
+Cost: O(L / 19) multi-precision scalar-multiplications, each O(|r|) ≈ O(L / 19.3) limbs. Total O(L²) for L decimal digits. Acceptable up to a few thousand digits; quickly painful above that.
+
+Measured single-threaded on an M1 Max on 2026-12-20, this loop took 0.46x the previous time at 1 000 digits, 0.41x at 2 048, 0.70x at 10 000 and 0.92x at 1 000 000 ([data](benchmarks/2026-12-20-parse-leaf-m1-max-single-thread.csv)). Re-sweeping the cutoff afterwards from 1 024 to 6 144 kept 2 048. A cutoff of 1 536 was within about 1% of it.
 
 ### Divide-and-conquer parser (`ParseUnsignedDivideConquer`)
 
@@ -528,6 +520,8 @@ The distribution is now dominated by Newton's divmod chain calling NTT mults. Th
 
 ### Parse: where the time goes
 
+This profile predates the 19-digit limb-kernel leaf.
+
 Profile of `Parse 100 000 digits`:
 
 | function | % of Parse time |
@@ -547,7 +541,7 @@ A loosely chronological summary of optimizations that landed and stuck.
 
 ### Linear parser with 10¹⁸ chunking
 
-The base case for all parsing. Reads 18 ASCII digits at a time, multiplies the partial result by 10¹⁸ via `ClassicMultiplication::MultiplyTo`, adds the chunk via `AddTo`. 18× fewer multi-precision multiplications than a per-digit parser. Has always existed.
+The base case for all parsing. Reads 18 ASCII digits at a time, multiplies the partial result by 10¹⁸ via `ClassicMultiplication::MultiplyTo`, adds the chunk via `AddTo`. 18× fewer multi-precision multiplications than a per-digit parser. Has always existed. Since 2026-12-20 builds with 64-bit limbs use 19-digit chunks, the `LimbKernel::Mul1` row and eight-digit scanning instead.
 
 ### Linear formatter with divmod-10¹⁹
 

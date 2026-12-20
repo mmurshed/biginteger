@@ -192,3 +192,96 @@ REGISTER_TEST(NewtonDivision, ShortLeadingBlock)
 }
 
 #endif
+
+#if BIGMATH_LIMB_64 && BIGMATH_NTT_CRT
+
+// DivideChunk picks its quotient estimate from the predicted length, so the
+// prediction must match the transform the product runs. The residue planes
+// keep the length of the last product.
+REGISTER_TEST(NewtonDivision, PredictedTransformLengthMatchesProduct)
+{
+  std::mt19937_64 gen(0x7A45F0ULL);
+  auto check = [&](SizeT la, SizeT lb) {
+    std::vector<DataT> a(la), b(lb);
+    for (auto &x : a) x = gen() | 1;
+    for (auto &x : b) x = gen() | 1;
+    NttCrt::Multiply(a, b, Base2_64);
+    ASSERT_EQ((ULong)NttCrt::GetProductWorkspace().fa1.size(),
+              NttCrt::ProductTransformLength(la, lb, Base2_64));
+  };
+  // Limb sums around H, 1.25 H, 1.5 H and 2 H coefficients.
+  for (SizeT h : {512, 1024, 2048, 8192, 32768})
+    for (SizeT sum : {h, h + h / 4, h + h / 2, 2 * h})
+      for (int d = -1; d <= 1; ++d)
+      {
+        check((sum + d) / 2, sum + d - (sum + d) / 2);
+        check((sum + d) / 3, sum + d - (sum + d) / 3);
+      }
+}
+
+// Divisor lengths whose full and top-limb estimate products round to one
+// power of two while only the shorter one runs the truncated transform.
+REGISTER_TEST(NewtonDivision, TruncatedEstimateNearExactMultiples)
+{
+  std::mt19937_64 gen(0xE57ULL);
+  const long before = NewtonDivision::FallbackCount();
+  const std::vector<DataT> one{1};
+  for (SizeT n : {2048, 2049, 2596, 3071, 3072, 4097, 5191})
+  {
+    const ULong full = NttCrt::ProductTransformLength(2 * n, n + 1, Base2_64);
+    const ULong top = NttCrt::ProductTransformLength(n + 1, n + 1, Base2_64);
+    ASSERT_TRUE(top <= full);
+    for (int kind = 0; kind < 5; ++kind)
+      for (DataT bTop : {(DataT)0, (DataT)1, (DataT)1 << 62})
+      {
+        auto b = Divisor(n, kind, gen);
+        if (bTop != 0)
+          b.back() = bTop; // normalization shifts 63 and 1
+        // Quotient of several blocks: random, then all ones.
+        std::vector<DataT> q(2 * n + 3);
+        for (auto &x : q) x = kind & 1 ? ~(DataT)0 : gen();
+        q.back() |= 1;
+        const auto product = Trimmed(Multiply(q, b, Base2_64));
+        const auto largest = Trimmed(Subtract(b, one, Base2_64));
+
+        auto exact = NewtonDivision::DivideAndRemainder(product, b, Base2_64, true);
+        ASSERT_TRUE(Trimmed(exact.first) == q);
+        ASSERT_TRUE(IsZero(exact.second));
+        auto above = NewtonDivision::DivideAndRemainder(Trimmed(Add(product, largest, Base2_64)), b, Base2_64, true);
+        ASSERT_TRUE(Trimmed(above.first) == q);
+        ASSERT_TRUE(Trimmed(above.second) == largest);
+        auto below = NewtonDivision::DivideAndRemainder(Trimmed(Subtract(product, one, Base2_64)), b, Base2_64, true);
+        ASSERT_TRUE(Trimmed(below.first) == Trimmed(Subtract(q, one, Base2_64)));
+        ASSERT_TRUE(Trimmed(below.second) == largest);
+      }
+  }
+  ASSERT_EQ(NewtonDivision::FallbackCount(), before);
+}
+
+#endif
+
+#if BIGMATH_LIMB_64
+
+// Leading blocks on both sides of the divide-and-conquer head limits: half
+// the divisor below 4096 limbs, a third below 10240, then a quarter.
+REGISTER_TEST(NewtonDivision, RecursiveLeadingBlock)
+{
+  std::mt19937_64 gen(0x4EAD2ULL);
+  const long before = NewtonDivision::FallbackCount();
+  for (SizeT n : {200, 1601, 4095, 4096, 10239, 10240})
+    for (SizeT part : {2, 3, 4})
+      for (int kind = 0; kind < 15; ++kind)
+      {
+        const SizeT extra = n / part + kind / 5 - 1;
+        auto b = Divisor(n, kind % 5, gen);
+        std::vector<DataT> a(2 * n + extra);
+        for (auto &x : a) x = kind % 5 == 1 || kind % 5 == 3 ? ~(DataT)0 : gen() | 1;
+        auto qr = NewtonDivision::DivideAndRemainder(a, b, Base2_64, true);
+        auto ref = BurnikelZieglerDivision::DivideAndRemainder(a, b, Base2_64, true);
+        ASSERT_TRUE(Trimmed(qr.first) == Trimmed(ref.first));
+        ASSERT_TRUE(Trimmed(qr.second) == Trimmed(ref.second));
+      }
+  ASSERT_EQ(NewtonDivision::FallbackCount(), before);
+}
+
+#endif

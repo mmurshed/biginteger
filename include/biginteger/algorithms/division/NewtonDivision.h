@@ -15,6 +15,7 @@
 #include "../Addition.h"
 #include "../Multiplication.h"
 #include "../Subtraction.h"
+#include "BurnikelZieglerDivision.h"
 #include "ClassicDivision.h"
 #include "FastDivision.h"
 
@@ -47,6 +48,16 @@
 // limb out of a dividend of exactly k*n limbs for one random input in three.
 #ifndef BIGMATH_NEWTON_SCHOOLBOOK_HEAD
 #define BIGMATH_NEWTON_SCHOOLBOOK_HEAD 32
+#endif
+
+// A leading block too long for schoolbook but short next to the divisor goes
+// to divide and conquer, whose cost shrinks with the quotient while a Newton
+// chunk's does not. Measured on one thread (M1 Max), divide and conquer stays
+// ahead up to half the divisor's length below 4096 limbs, a third below 10240
+// and a quarter above. A platform profile turns it on where it was measured.
+// Newton chunks are cheaper in threaded builds, which leave it off.
+#ifndef BIGMATH_NEWTON_DC_HEAD
+#define BIGMATH_NEWTON_DC_HEAD 0
 #endif
 
 namespace BigMath
@@ -631,7 +642,9 @@ namespace BigMath
       // c_lo / b < 2·B^(sh−n) ≤ 2/B — under 1 ulp; with the floor truncations
       // the estimate underestimates Q by ≤ ~3 extra steps, absorbed by the
       // fixup loop. The product shrinks from (chunk + R) to (n+1 + R) limbs;
-      // gated on the smaller transform actually being shorter. If the relaxed
+      // gated on the transform actually run being shorter: both products can
+      // round to one power of two while only the top one fits the truncated
+      // H + L length. If the relaxed
       // fixup budget ever blows, retry once with the exact full product before
       // falling back to FastDivision.
       bool tryApprox = false;
@@ -639,11 +652,9 @@ namespace BigMath
       if ((CurrentBase == Base2_32 || CurrentBase == Base2_64) &&
           chunk.size() > n + 1)
       {
-        SizeT c = (CurrentBase == Base2_64) ? 2 : 1;
-        ULong nFull = std::bit_ceil(((ULong)chunk.size() + R.size()) * c);
-        ULong nTop = std::bit_ceil(((ULong)n + 1 + R.size()) * c);
         tryApprox = (chunk.size() + R.size() >= (SizeT)BIGMATH_NEWTON_APPROX_THRESHOLD) &&
-                    nTop < nFull;
+                    NttCrt::ProductTransformLength(n + 1, (SizeT)R.size(), CurrentBase) <
+                        NttCrt::ProductTransformLength((SizeT)chunk.size(), (SizeT)R.size(), CurrentBase);
       }
 #endif
 
@@ -732,12 +743,16 @@ namespace BigMath
       // b_norm is normalized, so FastDivision divides it as it stands.
       const bool schoolbookHead =
           base == Base2_64 && first_chunk_size - n <= (SizeT)BIGMATH_NEWTON_SCHOOLBOOK_HEAD;
+      const bool recursiveHead =
+          BIGMATH_NEWTON_DC_HEAD && base == Base2_64 && !schoolbookHead &&
+          (first_chunk_size - n) * (n < 4096 ? 2 : n < 10240 ? 3 : 4) <= n;
 
       while (true)
       {
-        if (is_first && schoolbookHead)
+        if (is_first && (schoolbookHead || recursiveHead))
         {
-          auto head = FastDivision::DivideAndRemainder(chunk, b_norm, base, true);
+          auto head = schoolbookHead ? FastDivision::DivideAndRemainder(chunk, b_norm, base, true)
+                                     : BurnikelZieglerDivision::DivideAndRemainder(chunk, b_norm, base, true);
           TrimZerosToOne(head.first);
           TrimZerosToOne(head.second);
           qBlock = std::move(head.first);

@@ -2218,6 +2218,26 @@ namespace BigMath
 #endif
     }
 
+    // Transform length MultiplyWithinTransform runs for an la x lb limb
+    // product: H + L when a truncated scheme applies, else the full power of
+    // two. Lets callers compare products that round to the same power of two.
+    // Products above one transform report their rounded length. So do the
+    // threaded products of 2^21 coefficients and up, whose choice of scheme
+    // also depends on operand skew and the state of the pool.
+    inline ULong ProductTransformLength(SizeT la, SizeT lb, BaseT base)
+    {
+      const ULong coeffCount = ((ULong)la + lb) * CoeffsPerLimb(base) - 1;
+      const ULong full = std::bit_ceil(coeffCount);
+      if (full < 2 || full > ((ULong)1 << 26))
+        return full;
+      const Int H = (Int)(full >> 1);
+      if (const Int L = TruncCyclicLength(coeffCount, H); L != 0)
+        return (ULong)H + (ULong)L;
+      if (const Int L = TruncSerialCyclicLength(coeffCount, H); L != 0)
+        return (ULong)H + (ULong)L;
+      return full;
+    }
+
     // dst[0..n) = (dst[0..n) + src[0..n)) mod P.
     template <typename F>
     inline void AddModInto(UInt *dst, const UInt *src, SizeT n)

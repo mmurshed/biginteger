@@ -741,6 +741,55 @@ Verified with the same stress harness as the cyclic-QB change (gate-active divis
 adversarial patterns, blockwise/single-block boundaries) plus `div_correctness`, 246 unit
 tests, and ToString round-trips at 100k/1M/5M digits.
 
+**Gate on the transform actually run (2026-12-20).** The gate compared lengths rounded to a power
+of two, so it kept the full product whenever both rounded to the same one. The top product can
+still be cheaper there, because it may fit the truncated `H + L` length while the full one needs
+`2H`. At n = 2 596 both round to 16 384 coefficients, but the top product runs 8 192 + 4 096.
+`NttCrt::ProductTransformLength` now predicts the length each product runs, and `DivideChunk`
+compares those. The estimate, its error bound, the correction limits of 12 and 8, the full-product
+retry and the schoolbook fallback are unchanged.
+
+Ten paired rounds on an M1 Max, single-threaded, quotient and remainder:
+
+| dividend × divisor | candidate / baseline | BigMath / GMP before | after |
+|---|---:|---:|---:|
+| 200k × 50k digits | 0.86 | 1.36 | 1.15 |
+| 500k × 100k digits | 0.86 | 1.39 | 1.19 |
+| 1M × 200k digits | 0.83 | 1.40 | 1.17 |
+| 20 480 × 4 096 limbs | 0.73 | 1.78 | 1.30 |
+| 80 000 × 8 200 limbs | 0.70 | 1.75 | 1.22 |
+
+Formatting 3M digits took 0.65 of the baseline time, since its large levels divide through cached
+Newton reciprocals. Shapes where the decision does not change stayed within 1%. A probe of 3 000
+random and extreme divisions used the top estimate in 8 215 chunks with no retry, no fallback and
+at most 2 corrections. Data: [single thread](benchmarks/2026-12-20-newton-estimate-m1-max-single-thread.csv),
+[threaded](benchmarks/2026-12-20-newton-estimate-m1-max.csv) and a
+[threaded recheck](benchmarks/2026-12-20-newton-estimate-m1-max-recheck.csv).
+
+**Lower serial Newton floors on Apple Silicon (2026-12-20).** With the cheaper estimate, the
+single-thread macOS arm64 profile enters Newton at 5 376 divisor limbs (was 10 240), and at 1 600
+from ratio 3 (was 2 560). Lowering the floors alone would have slowed ratios just above a whole
+number, because a short leading block costs a full Newton chunk. At 2 048 limbs and ratio 3.05 that
+came to 19% over Burnikel-Ziegler. `BIGMATH_NEWTON_DC_HEAD` sends such a block to
+Burnikel-Ziegler instead, up to half the divisor's length below 4 096 limbs, a third below 10 240
+and a quarter above. An earlier version used a third at every size. Held-out runs at 90 000 limbs
+were 13 to 15% slower with it, so the limit shrinks with size. Only this profile turns it on.
+
+| dividend × divisor (limbs) | candidate / baseline | BigMath / GMP after |
+|---|---:|---:|
+| 9 100 × 1 777 | 0.68 | 1.10 |
+| 15 000 × 2 333 | 0.75 | 1.30 |
+| 16 700 × 7 900 | 0.76 | 1.20 |
+| 24 000 × 9 500 | 0.85 | 1.54 |
+| 26 000 × 12 500 | 0.81 | 1.52 |
+| 6 960 × 2 048 | 1.05 | 1.44 |
+| 17 000 × 8 200 | 1.03 | 1.74 |
+
+The last two rows are the remaining cost, 3 to 5% just past 2 048 and 8 192 limbs, where Newton's
+transforms step up in length. Newly switched shapes also build transform tables on their first
+call. That call took 0.80 to 1.42 of its previous time, and peak memory rose by 1 to 6 MiB.
+[Data](benchmarks/2026-12-20-newton-floors-m1-max-single-thread.csv).
+
 ### Wrapped Newton iteration in `ApproxReciprocal` — invertappr style (LANDED 2026-06-11)
 
 The third wraparound lever, closing the family: the reciprocal's own doubling iterations.

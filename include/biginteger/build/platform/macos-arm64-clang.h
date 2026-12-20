@@ -32,8 +32,9 @@
 #endif
 #else
 // Newton division is uneven in size: it slows down just past each power of
-// two. These floors sit where it stops losing on average, so some shorter
-// divisors that Newton would win go to divide and conquer.
+// two. The two Newton floors below were swept again on 2026-12-20, after its
+// estimate products and leading block got cheaper. Newton wins from there on
+// except for a few percent just past 2048 limbs (skewed) and 8192 limbs.
 #ifndef BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS
 #define BIGMATH_NTT_SERIAL_BALANCED_MIN_LIMBS 768
 #endif
@@ -44,10 +45,13 @@
 #define BIGMATH_NTT_SQUARE_COLD_THRESHOLD 768
 #endif
 #ifndef BIGMATH_DIV_NEWTON_MIN_B
-#define BIGMATH_DIV_NEWTON_MIN_B 10240
+#define BIGMATH_DIV_NEWTON_MIN_B 5376
 #endif
 #ifndef BIGMATH_DIV_NEWTON_SKEW_MIN_B
-#define BIGMATH_DIV_NEWTON_SKEW_MIN_B 2560
+#define BIGMATH_DIV_NEWTON_SKEW_MIN_B 1600
+#endif
+#ifndef BIGMATH_NEWTON_DC_HEAD
+#define BIGMATH_NEWTON_DC_HEAD 1
 #endif
 #ifndef BIGMATH_DIV_NEWTON_NEAR2_MIN_B
 #define BIGMATH_DIV_NEWTON_NEAR2_MIN_B 40000

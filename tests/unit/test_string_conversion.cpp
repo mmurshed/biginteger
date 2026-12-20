@@ -269,3 +269,58 @@ REGISTER_TEST(Pow10, LargePowerMatchesString)
   std::string expected1000 = "1" + std::string(1000, '0');
   ASSERT_EQ(ToString(Pow10(1000)), expected1000);
 }
+
+// ─── linear leaf against a digit-at-a-time reference ─────────────────────────
+
+static void CheckLinearParse(std::string const &digits)
+{
+  std::vector<DataT> expected{0};
+  for (char c : digits)
+  {
+    ULong128 carry = (ULong128)(c - '0');
+    for (auto &limb : expected)
+    {
+      carry += (ULong128)limb * 10;
+      limb = (DataT)(carry & LimbMask);
+      carry >>= LimbBits;
+    }
+    if (carry != 0)
+      expected.push_back((DataT)carry);
+  }
+  // The range may start anywhere in the buffer and is followed by other text.
+  const std::string buffer = "xyz" + digits + "/:";
+  auto actual = ParseUnsignedLinear(buffer.c_str(), 3, (Int)digits.size() + 2);
+  while (actual.size() > 1 && actual.back() == 0)
+    actual.pop_back();
+  ASSERT_TRUE(actual == expected);
+}
+
+REGISTER_TEST(ParseLinear, MatchesReference)
+{
+  std::mt19937 gen(20261220);
+  std::vector<int> lengths;
+  for (int n = 1; n <= 120; ++n)
+    lengths.push_back(n);
+  for (int n : {379, 380, 381, 1000, 2047, 2048, 2049})
+    lengths.push_back(n);
+  for (int n : lengths)
+  {
+    CheckLinearParse(RandomDigits(n, gen));
+    CheckLinearParse(std::string(n, '9'));
+    CheckLinearParse(std::string(n, '0'));
+    CheckLinearParse("1" + std::string(n - 1, '0'));
+    CheckLinearParse(std::string(n - 1, '0') + "7");
+  }
+}
+
+// B^k - 1 and B^k sit on either side of a change in limb count.
+REGISTER_TEST(ParseLinear, LimbBoundaryNeighbors)
+{
+  for (int k = 1; k <= 12; ++k)
+  {
+    std::vector<DataT> ones((SizeT)k, LimbMask), power((SizeT)k + 1, 0);
+    power.back() = 1;
+    CheckLinearParse(ToString(ones));
+    CheckLinearParse(ToString(power));
+  }
+}
