@@ -699,11 +699,12 @@ build/toom-single/toom_higher_bench --balanced-band --holdout > single-band-hold
 
 ## Single-thread comparison
 
-The December 19, 2026 full timing run measured revision `6570414` on the Apple M1 Max. At 200M digits per operand the single-thread build took 2.75 s and GMP took 2.85 s. At 50M and 100M digits BigMath used 0.91× and 0.92× GMP’s time. [Measured revision](https://github.com/mmurshed/biginteger/tree/6570414)
+The December 20, 2026 full timing run measured revision `653ffe9` (main) on the Apple M1 Max. At 200M digits per operand the single-thread build took 2.81 s and GMP took 2.88 s, a ratio of 0.98×. At 50M and 100M digits BigMath used 0.90× and 0.93× GMP’s time. [Measured revision](https://github.com/mmurshed/biginteger/tree/653ffe9)
 
-The full CSV includes the first call, fastest subsequent call, warm repetition count and arithmetic check status for all 111 rows. Most large sizes have one warm observation per library in each round, and the table gives the median of five rounds. All 24 product checks and 40 division checks matched GMP’s reference hashes. Each division mode was checked against the corresponding GMP operation. [README performance table](README.md#performance-numbers) · [Single-thread CSV](docs/benchmarks/2026-12-19-full-6570414-m1-max-single-thread.csv) · [GMP reference for the single-thread build](docs/benchmarks/2026-12-19-full-6570414-m1-max-gmp-single-thread.csv) · [Single-thread figure](docs/images/bigmath_vs_gmp_single_thread.png)
+Against the [December 19 run](docs/benchmarks/2026-12-19-full-6570414-m1-max-single-thread.csv) at revision `6570414`, which gave 2.75 s, 2.85 s, 0.91× and 0.92× at 200M, 50M and 100M digits, the changes merged in PRs #230–#241 lowered several single-thread ratios. The 2M-digit product went from 1.31× to 0.95× of GMP's time. Division 1M ÷ 200k went from 1.27× to 0.93×, and 10M ÷ 2M from 0.98× to 0.82×. Formatting 10M digits went from 1.07× to 0.78×, and parsing 50M digits from 0.91× to 0.75×. The 10-million-digit product is the exception. Its single-thread time rose from 106 ms to 120 ms, while GMP stayed at 210–214 ms, so its ratio went from 0.50× to 0.56×. All five rounds gave 0.55–0.57×, so this is not timer noise. Its cause is not yet identified.
+The full CSV includes the first call, fastest subsequent call, warm repetition count and arithmetic check status for all 111 rows. Most large sizes have one warm observation per library in each round, and the table gives the median of five rounds. All 24 product checks and 40 division checks matched GMP’s reference hashes. Each division mode was checked against the corresponding GMP operation. [README performance table](README.md#performance-numbers) · [Single-thread CSV](docs/benchmarks/2026-12-20-full-653ffe9-m1-max-single-thread.csv) · [GMP reference for the single-thread build](docs/benchmarks/2026-12-20-full-653ffe9-m1-max-gmp-single-thread.csv) · [Single-thread figure](docs/images/bigmath_vs_gmp_single_thread.png)
 
-The triangles in the multiplication panels show separate, fresh-process measurements. The 200M point uses the same revision and operands as the timing tables. Points above 200M come from the November 21 seeded sweeps through 5B digits. [Current isolated measurements](docs/benchmarks/2026-12-19-full-6570414-m1-max-memory.csv) · [Earlier seeded measurements](docs/benchmarks/2026-11-21-wide-crt-m1-max-memory.csv)
+The triangles in the multiplication panels show separate, fresh-process measurements. The 200M point uses the same revision and operands as the timing tables. Points above 200M come from the November 21 seeded sweeps through 5B digits. [Current isolated measurements](docs/benchmarks/2026-12-20-full-653ffe9-m1-max-memory.csv) · [Earlier seeded measurements](docs/benchmarks/2026-11-21-wide-crt-m1-max-memory.csv)
 
 To repeat the single-thread run, give the driver its own build and results directory. The figure generator uses the checked-in CSVs and requires Matplotlib.
 
@@ -716,7 +717,7 @@ python3 docs/images/make_benchmark_plots.py --ratio-only
 
 ## Default build with up to eight BigMath threads
 
-With up to eight BigMath threads, equal-length products at 50M, 100M and 200M digits took 149.5, 320.7 and 675.9 ms. The 200M-digit product used 0.23× GMP’s time. [Default-build CSV](docs/benchmarks/2026-12-19-full-6570414-m1-max.csv) · [GMP reference for the default build](docs/benchmarks/2026-12-19-full-6570414-m1-max-gmp.csv) · [Previous full run](docs/benchmarks/2026-11-23-full-ed9a01c-m1-max.csv)
+With up to eight BigMath threads, equal-length products at 50M, 100M and 200M digits took 149.8, 320.1 and 671.6 ms, compared with 149.5, 320.7 and 675.9 ms in the December 19 run. The 200M-digit product used 0.23× GMP’s time. [Default-build CSV](docs/benchmarks/2026-12-20-full-653ffe9-m1-max.csv) · [GMP reference for the default build](docs/benchmarks/2026-12-20-full-653ffe9-m1-max-gmp.csv) · [December 19 default-build CSV](docs/benchmarks/2026-12-19-full-6570414-m1-max.csv) · [Previous full run](docs/benchmarks/2026-11-23-full-ed9a01c-m1-max.csv)
 
 ![Four plots of BigMath time divided by GMP time for multiplication, division, decimal parsing and formatting](docs/images/bigmath_vs_gmp.png)
 
@@ -725,7 +726,7 @@ The arithmetic panels show warm calls. The division panel covers dividend-to-div
 ### Methodology
 
 - The host had 10 CPU cores and 32 GiB of memory and ran macOS 27.2.1. Apple Clang 21 compiled the C++20 Release build with `-O3 -march=native -DNDEBUG`. BigMath used its default 64-bit limbs, CRT NTT, NEON and up to eight threads. GMP 6.3.0 ran single-threaded.
-- This run reused the full profile’s 91 deterministic operand sets. Each published time is the median of five rounds. Every round ran GMP and then BigMath for the default build and for the single-thread build, and the rounds alternated which build went first. The laptop was in ordinary use, with other programs taking one to two cores. GMP and the single-thread build need one core, so this affects the threaded times most. Divisions with remainder at equal lengths take microseconds and their time depends on memory allocation, so some switch between two speeds from round to round. [Every round](docs/benchmarks/2026-12-19-full-6570414-m1-max-rounds.csv) Each process read the same decimal operands from disk. Each of the 20 division sets was timed in both output modes, giving 111 result rows. Parsing operands, disk I/O and result hashes are outside the arithmetic timers.
+- This run reused the full profile’s 91 deterministic operand sets. Each published time is the median of five rounds. Every round ran GMP and then BigMath for the default build and for the single-thread build, and the rounds alternated which build went first. The laptop was in ordinary use, with other programs taking one to two cores. GMP and the single-thread build need one core, so this affects the threaded times most. Divisions with remainder at equal lengths take microseconds and their time depends on memory allocation, so some switch between two speeds from round to round. [Every round](docs/benchmarks/2026-12-20-full-653ffe9-m1-max-rounds.csv) Each process read the same decimal operands from disk. Each of the 20 division sets was timed in both output modes, giving 111 result rows. Parsing operands, disk I/O and result hashes are outside the arithmetic timers.
 - **First** means the first timed call for that operation and input in an already running benchmark process. **Warm** is the minimum of the following repetitions on the same input in that round. Earlier cases can populate caches. Most cases above 100k digits have a single warm observation per round. The CSV records the actual repetition count and both timings for every row.
 - Ratios are BigMath time divided by GMP time. A ratio below 1 means BigMath was faster. A zero-duration observation is shown as “<1 tick”. Its ratio is omitted. Crossovers refer to sampled operand sizes on this host.
 - Earlier published division tables used BigMath quotient-only against GMP quotient and remainder. Compare each new division series with its matching output mode. [Earlier tables](https://github.com/mmurshed/biginteger/blob/c9c3e56222a17f520f7725b65c03d33232c71416/BENCHMARK.md) · [PR #129–#150 review](docs/PERFORMANCE_REVIEW_PR129.md)
@@ -804,33 +805,33 @@ Quotient-only uses BigMath `/` and GMP `mpz_tdiv_q`. Quotient and remainder uses
 
 | Dividend ÷ divisor digits | BigMath Q ms | GMP Q ms | Q ratio | BigMath QR ms | GMP QR ms | QR ratio | Warm reps |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 40,000 ÷ 10,000 | 0.215 | 0.2213 | 0.97× | 0.2161 | 0.2247 | 0.96× | 3 |
-| 100,000 ÷ 10,000 | 0.6453 | 0.4419 | 1.46× | 0.6448 | 0.45 | 1.43× | 3 |
-| 200,000 ÷ 50,000 | 0.9609 | 1.554 | 0.62× | 0.9468 | 1.689 | 0.56× | 1 |
-| 500,000 ÷ 100,000 | 2.143 | 4.296 | 0.50× | 2.098 | 4.563 | 0.46× | 1 |
-| 1,000,000 ÷ 200,000 | 3.788 | 10.01 | 0.38× | 3.717 | 10.76 | 0.35× | 1 |
-| 2,000,000 ÷ 500,000 | 6.462 | 22.81 | 0.28× | 6.411 | 24.38 | 0.26× | 1 |
-| 5,000,000 ÷ 1,000,000 | 16.18 | 64.17 | 0.25× | 16.18 | 68.49 | 0.24× | 1 |
-| 10,000,000 ÷ 2,000,000 | 38.56 | 143.8 | 0.27× | 38.81 | 154.1 | 0.25× | 1 |
-| 20,000,000 ÷ 4,000,000 | 71.77 | 326.2 | 0.22× | 69.4 | 341.9 | 0.20× | 1 |
-| 50,000,000 ÷ 10,000,000 | 129 | 1,220 | 0.11× | 128.9 | 1,292 | 0.10× | 1 |
-| 100,000,000 ÷ 20,000,000 | 273.6 | 2,287 | 0.12× | 272.5 | 2,491 | 0.11× | 1 |
-| 200,000,000 ÷ 40,000,000 | 587.7 | 4,215 | 0.14× | 590.3 | 4,504 | 0.13× | 1 |
+| 40,000 ÷ 10,000 | 0.2122 | 0.2016 | 1.05× | 0.2123 | 0.2195 | 0.97× | 3 |
+| 100,000 ÷ 10,000 | 0.6315 | 0.441 | 1.43× | 0.6318 | 0.4512 | 1.40× | 3 |
+| 200,000 ÷ 50,000 | 0.7903 | 1.528 | 0.52× | 0.8761 | 1.664 | 0.53× | 1 |
+| 500,000 ÷ 100,000 | 1.896 | 4.291 | 0.44× | 2.029 | 4.602 | 0.44× | 1 |
+| 1,000,000 ÷ 200,000 | 3.402 | 9.687 | 0.35× | 3.692 | 10.3 | 0.36× | 1 |
+| 2,000,000 ÷ 500,000 | 5.971 | 22.42 | 0.27× | 6.494 | 24.12 | 0.27× | 1 |
+| 5,000,000 ÷ 1,000,000 | 14.92 | 63.03 | 0.24× | 16.31 | 67.17 | 0.24× | 1 |
+| 10,000,000 ÷ 2,000,000 | 36.6 | 141.6 | 0.26× | 38.41 | 150.6 | 0.26× | 1 |
+| 20,000,000 ÷ 4,000,000 | 69.9 | 324.6 | 0.22× | 71.92 | 344.5 | 0.21× | 1 |
+| 50,000,000 ÷ 10,000,000 | 122 | 1,314 | 0.09× | 127.7 | 1,380 | 0.09× | 1 |
+| 100,000,000 ÷ 20,000,000 | 254.1 | 2,451 | 0.10× | 272.6 | 2,654 | 0.10× | 1 |
+| 200,000,000 ÷ 40,000,000 | 547.9 | 4,209 | 0.13× | 584.4 | 4,511 | 0.13× | 1 |
 
-At 200,000 ÷ 50,000 digits the current full run measured 0.62× GMP’s time for the quotient and 0.56× for quotient and remainder. The earlier in-process run on PR #152 measured 0.92× and 1.04× on different operands. The full run takes the median of five rounds and the in-process run took one measurement. [In-process output](docs/benchmarks/2026-11-21-pr152-in-process.txt)
+At 200,000 ÷ 50,000 digits the December 20 full run measured 0.52× GMP’s time for the quotient and 0.53× for quotient and remainder. The earlier in-process run on PR #152 measured 0.92× and 1.04× on different operands. The full run takes the median of five rounds and the in-process run took one measurement. [In-process output](docs/benchmarks/2026-11-21-pr152-in-process.txt)
 
 #### Equal digit counts
 
 | Dividend ÷ divisor digits | BigMath Q ms | GMP Q ms | Q ratio | BigMath QR ms | GMP QR ms | QR ratio | Warm reps |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 1,000 ÷ 1,000 | 0.000084 | <1 tick | — | 0.000167 | 0.000041 | 4.07× | 7 |
-| 5,000 ÷ 5,000 | 0.000125 | <1 tick | — | 0.000417 | 0.000208 | 2.00× | 5 |
-| 10,000 ÷ 10,000 | 0.000041 | <1 tick | — | 0.000125 | 0.000042 | 2.98× | 5 |
-| 50,000 ÷ 50,000 | 0.000125 | <1 tick | — | 0.003584 | 0.001667 | 2.15× | 3 |
-| 100,000 ÷ 100,000 | 0.000125 | 0.000166 | 0.75× | 0.007375 | 0.003583 | 2.06× | 3 |
-| 500,000 ÷ 500,000 | 0.000083 | 0.000166 | 0.50× | 0.004042 | 0.004458 | 0.91× | 1 |
-| 1,000,000 ÷ 1,000,000 | 0.000084 | 0.000167 | 0.50× | 0.007375 | 0.008792 | 0.84× | 1 |
-| 5,000,000 ÷ 5,000,000 | 0.000084 | 0.000167 | 0.50× | 0.04933 | 0.04337 | 1.14× | 1 |
+| 1,000 ÷ 1,000 | 8.3e-05 | <1 tick | — | 0.000166 | 4.2e-05 | 3.95× | 7 |
+| 5,000 ÷ 5,000 | 8.3e-05 | <1 tick | — | 0.000416 | 0.000208 | 2.00× | 5 |
+| 10,000 ÷ 10,000 | 4.1e-05 | <1 tick | — | 0.000125 | 4.2e-05 | 2.98× | 5 |
+| 50,000 ÷ 50,000 | 0.000125 | <1 tick | — | 0.003583 | 0.001708 | 2.10× | 3 |
+| 100,000 ÷ 100,000 | 0.000125 | 0.000125 | 1.00× | 0.007291 | 0.003542 | 2.06× | 3 |
+| 500,000 ÷ 500,000 | 8.3e-05 | 0.000167 | 0.50× | 0.003958 | 0.004459 | 0.89× | 1 |
+| 1,000,000 ÷ 1,000,000 | 4.2e-05 | 0.000167 | 0.25× | 0.007333 | 0.008709 | 0.84× | 1 |
+| 5,000,000 ÷ 5,000,000 | 8.3e-05 | 0.000209 | 0.40× | 0.04667 | 0.044 | 1.06× | 1 |
 
 ### Decimal parse (string → BigInteger)
 
@@ -1014,7 +1015,7 @@ The 5M threaded result varied most. In 12 additional pairs of fresh processes wi
 
 ## Peak memory and large-product time
 
-The December 19, 2026 run measured revision `6570414` on the 32 GiB Apple M1 Max. Each library ran all 111 full-profile cases in fresh processes with the same operands as the timing tables. All 64 integer arithmetic hashes per BigMath build matched the isolated GMP reference and the long-lived run. The plots also include 23 separately measured seeded sizes from the November 21 sweeps through five billion digits. [Current timings, peak RSS and hashes](docs/benchmarks/2026-12-19-full-6570414-m1-max-memory.csv) · [Previous full sweep](docs/benchmarks/2026-11-23-full-ed9a01c-m1-max-memory.csv) · [Seeded products through 5B](docs/benchmarks/2026-11-21-wide-crt-m1-max-memory.csv) · [Benchmark instructions](tests/performance/benchsuite/README.md#isolated-peak-memory-and-time)
+The December 20, 2026 run measured revision `653ffe9` on the 32 GiB Apple M1 Max. Each library ran all 111 full-profile cases in fresh processes with the same operands as the timing tables. All 64 integer arithmetic hashes per BigMath build matched the isolated GMP reference and the long-lived run. Peak RSS matched the December 19 run within 1% at 10M, 50M and 200M digits. The plots also include 23 separately measured seeded sizes from the November 21 sweeps through five billion digits. [Current timings, peak RSS and hashes](docs/benchmarks/2026-12-20-full-653ffe9-m1-max-memory.csv) · [December 19 timings](docs/benchmarks/2026-12-19-full-6570414-m1-max-memory.csv) · [Previous full sweep](docs/benchmarks/2026-11-23-full-ed9a01c-m1-max-memory.csv) · [Seeded products through 5B](docs/benchmarks/2026-11-21-wide-crt-m1-max-memory.csv) · [Benchmark instructions](tests/performance/benchsuite/README.md#isolated-peak-memory-and-time)
 
 **How to read the figures.** RSS is the operating system’s high-water mark for resident process memory. We record it with the inputs ready, after the first operation, and after the last warm call, before hashing. Arithmetic panels show the last high-water mark. The warm BigMath product assigns a new result to the previous output variable. GMP passes the same destination back to `mpz_mul`. The measurements include the storage each public operation uses. Conversion panels show both readings. A ratio of 4 means BigMath reached four times GMP’s peak. Small operands include roughly 2 MiB of process startup memory. A fresh process at every size excludes caches built by preceding cases. The ordinary timing tables use a long-lived benchmark process.
 
@@ -1043,7 +1044,7 @@ The controls motivated the threaded dispatch change, compact serial weights and 
 
 ### Balanced products through five billion digits
 
-Each cell reports one warm product time and the process peak RSS through that call. The 23 added sizes use seeded binary operands. Seven sizes from 640M to 5B were rerun with AppleClang Release builds on an Apple M1 Max with 32 GiB of RAM. The baseline is `3a6e250` and the wide build is `6ddd643`. The baseline GMP measurements and hashes serve as the reference for both builds. The other seeded sizes come from revision `99228ed`. The standard sizes (10M, 20M, 50M, 100M and 200M) use full-manifest operands from the `6570414` sweep. All reported BigMath products matched the corresponding GMP hash. [Seeded measurements](docs/benchmarks/2026-11-21-wide-crt-m1-max-memory.csv) · [Matched baseline](docs/benchmarks/2026-11-21-wide-crt-baseline-m1-max-memory.csv) · [Standard sizes](docs/benchmarks/2026-12-19-full-6570414-m1-max-memory.csv)
+Each cell reports one warm product time and the process peak RSS through that call. The 23 added sizes use seeded binary operands. Seven sizes from 640M to 5B were rerun with AppleClang Release builds on an Apple M1 Max with 32 GiB of RAM. The baseline is `3a6e250` and the wide build is `6ddd643`. The baseline GMP measurements and hashes serve as the reference for both builds. The other seeded sizes come from revision `99228ed`. The standard sizes (10M, 20M, 50M, 100M and 200M) use full-manifest operands from the `6570414` sweep. All reported BigMath products matched the corresponding GMP hash. [Seeded measurements](docs/benchmarks/2026-11-21-wide-crt-m1-max-memory.csv) · [Matched baseline](docs/benchmarks/2026-11-21-wide-crt-baseline-m1-max-memory.csv) · [Standard sizes](docs/benchmarks/2026-12-20-full-653ffe9-m1-max-memory.csv)
 
 | Digits per operand | BigMath, up to 8 threads | BigMath, 1 thread | GMP, 1 thread |
 |---:|---:|---:|---:|
