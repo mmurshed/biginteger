@@ -101,4 +101,4 @@ cd build && ctest --output-on-failure && cd ..
 ./build/bench_vs_gmp
 ```
 
-Expected: see the current ratio table in README.md (post-#116-#119 BigMath beats GMP at ≥500k digits on mul, div, parse, and ToString; e.g. `ToString 100 000 digits` ≈ 1.25× vs GMP). See [docs/MULTIPLICATION.md](docs/MULTIPLICATION.md) and [docs/DIVISION.md](docs/DIVISION.md) for the full reference table.
+Expected on an Apple M1 Max: with up to eight threads, BigMath beats single-threaded GMP from 500k digits up on multiplication, skewed division, parse and ToString. For example, `ToString` at 100,000 digits takes about 0.41× GMP's time, or 1.05× in a single-thread build. Compare your output with the [README table](README.md#performance-numbers). See [docs/MULTIPLICATION.md](docs/MULTIPLICATION.md) and [docs/DIVISION.md](docs/DIVISION.md) for the full reference table.
