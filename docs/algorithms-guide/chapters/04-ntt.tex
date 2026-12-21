@@ -529,6 +529,22 @@ across the pool, which includes the caller and supports up to eight threads by d
 \end{figure}
 
 \clearpage
+\section{A floating-point transform on x86-64}
+\label{sec:avx2ntt}
+
+On AVX2 and FMA hardware a second transform is available
+(\file{src/algorithms/multiplication/NTTMultiplicationAvx2.cpp}). It keeps the CRT idea but
+changes the arithmetic. Three primes below $2^{50}$ are held as whole double-precision numbers,
+and each modular product is computed with a fused multiply-add. AVX2 has no fast vector form of
+a 64-bit modular multiply, but it does have fused multiply-add on doubles. The pipeline adds a
+radix-4 layout blocked for the cache, truncated product pieces (the $H+L$ idea of
+\cref{sec:trunc}), and a Garner recombination into 64-bit limbs. The same code runs serially and
+on the thread pool. The file is built with \code{-ffp-contract=off}, so the compiler cannot fuse
+the separate products and change their rounding.
+
+The dispatch rules are in \cref{sec:avx2dispatch}. The transform is checked against the classic
+product in \code{mult\_correctness}.
+
 \section{Squares and reused operands}
 \label{sec:nttreuse}
 
@@ -551,6 +567,12 @@ for (auto const &x : values)
 Single-threaded this saved about a third of the time at $100\,000 \times 100\,000$ limbs; with
 threads the gain is smaller (about 7\%), because the six forward transforms already run in
 parallel.
+
+Serial builds (\code{BIGMATH\_USE\_THREADS=0}) make two further changes. Plane buffers reserve
+power-of-two capacity between $2^{18}$ and $2^{24}$ coefficients, so a product placed after a large
+one does not land on misaligned memory. In these builds, one Newton division also holds its
+reciprocal's spectrum across its blocks, and the divisor's spectrum across its back-products, from
+400 limbs up.
 
 \section{Summary of the NTT pipeline}
 

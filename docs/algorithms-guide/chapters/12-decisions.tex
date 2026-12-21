@@ -44,6 +44,10 @@ records are in \file{docs/MULTIPLICATION.md}, \file{docs/DIVISION.md} and
         recursive multiplier at larger sizes. Those larger products favored
         the NTT, and the single-threaded Toom-5 crossover wins were too narrow
         for a useful dispatch band (\cref{sec:toomfive,sec:toomhalf}).
+  \item[Eight inline limbs]
+        Storing up to eight limbs inside the object would avoid allocations for mid-sized values,
+        but it added 49\% to peak memory for values of one to four limbs. Four stays. The result
+        is recorded with the other rejected single-thread experiments in the plan document.
   \item[Two-row unrolled schoolbook]
         Measured flat (\cref{sec:flagchain}): it kept the limb-sized carry chain.
   \item[Barrett reduction for the NTT primes]
@@ -76,8 +80,8 @@ records are in \file{docs/MULTIPLICATION.md}, \file{docs/DIVISION.md} and
 The project's notes name these as the most promising remaining directions:
 
 \begin{itemize}
-  \item a half-size reciprocal with two quotient blocks for divisions of ratio about 2 (the shape
-        of GMP's \code{mu\_div});
+  \item extending the blockwise partial-reciprocal division (\cref{sec:newton}) beyond the serial
+        macOS Arm64 profile, the only one where it has been measured to win;
   \item block-recursive (Mulders) division, if a workload needs it;
   \item extending the threaded $H+L$ path to more transform sizes and operand ratios.
 \end{itemize}

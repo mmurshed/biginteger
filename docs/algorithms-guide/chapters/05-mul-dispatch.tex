@@ -163,6 +163,22 @@ butterflies reuse groups of twiddle factors and reduction constants
 across blocks on short, repeated stages. See \file{BENCHMARK.md} for the
 paired measurements through one million decimal digits.
 
+\section{The floating-point transform on x86-64}
+\label{sec:avx2dispatch}
+
+Figure~\ref{fig:muldispatch} shows the CRT path. On 64-bit x86 builds with AVX2 and FMA, the
+dispatcher first tries the floating-point transform of \cref{sec:avx2ntt}. It takes a product
+when the shorter operand has at least 200 limbs. A lopsided product qualifies from 80 limbs,
+when the longer operand is at least twice the shorter. The shorter operand must have at most
+three million limbs and the product at most $2^{26}$ limbs. Squares qualify from 200 limbs.
+Calls that reuse a held spectrum (\cref{sec:nttreuse}) do not take this path. Threaded
+transforms start at 2400 terms. Products that fail these tests follow the rules above unchanged.
+
+The thresholds are \code{BIGMATH\_AVX2\_NTT\_THRESHOLD},
+\code{BIGMATH\_AVX2\_NTT\_LOPSIDED\_THRESHOLD}, \code{BIGMATH\_AVX2\_NTT\_SQUARE\_THRESHOLD}
+and \code{BIGMATH\_AVX2\_NTT\_THREADED\_MIN}, and the path is switched off with
+\code{BIGMATH\_AVX2\_NTT=0}.
+
 \section{Squares}
 \label{sec:sqdispatch}
 

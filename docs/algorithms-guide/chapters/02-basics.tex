@@ -136,9 +136,10 @@ kernel & old loop & GMP (hand assembly) & new kernel \\
 \bottomrule
 \end{tabular}
 \end{center}
-Schoolbook multiplication became 1.5--1.8 times faster, with no assembly language
-anywhere in the library. Earlier the gap to GMP had been blamed on ``portable C++ cannot
-match assembly''. It turned out the gap was mostly how the loop was written.
+Schoolbook multiplication became 1.5--1.8 times faster while the kernels were still plain
+C++. Earlier the gap to GMP had been blamed on ``portable C++ cannot match assembly''. It
+turned out the gap was mostly how the loop was written. The carry chains have since gained
+inline assembly on x86-64 and AArch64 (\cref{sec:asmcarry}).
 \end{perfnote}
 
 \begin{pitfall}
@@ -174,6 +175,27 @@ The serial addition and subtraction paths beyond the small stack path read both
 magnitudes through limb views and write to a result vector. In a mixed 4-by-64-limb
 case, passing the inline operand directly cut the number of allocations from two
 to one. The paired timings and allocation count are in \file{BENCHMARK.md}.
+
+\section{Assembly carry chains}
+\label{sec:asmcarry}
+
+The flag-chain C++ above is what the compiler turns into carry-propagating instructions. On the
+two most common targets, the carry chains are now written in inline assembly:
+
+\begin{itemize}
+  \item \textbf{x86-64} (\file{common/LimbKernelsX86.h}): add-with-carry and subtract-with-borrow
+        chains for \code{AddN}, \code{SubN} and the squaring passes. The multiply rows
+        (\code{Mul1}, \code{AddMul1}, \code{MulBasecase}, \code{SqrBasecase}) use the \code{mulx}
+        instruction, which needs BMI2. When the target has BMI2 the build calls them directly;
+        otherwise a CPU check at startup chooses them.
+  \item \textbf{AArch64} (\file{common/LimbKernelsArm64.h}): the same kind of chains, plus the
+        Toom-3 interpolation passes and the last pass of the squaring leaf.
+\end{itemize}
+
+Both can be turned off with \code{-DBIGMATH\_X86\_ASM=0} or \code{-DBIGMATH\_ARM64\_ASM=0}, which
+keeps the flag-chain C++. The switch changes only speed. Assembly is the reason the
+\code{single\_thread\_bench} ratios against GMP in \file{BENCHMARK.md} look different from the
+C++-only figures above.
 
 \newpage
 \section{Parallel addition and subtraction}

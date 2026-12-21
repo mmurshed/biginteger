@@ -252,6 +252,25 @@ except in timings. \code{NewtonDivision::FallbackCount()} now counts fallbacks a
 tests assert it stays at zero.
 \end{pitfall}
 
+\subsection{Blockwise division with a partial reciprocal}
+
+The full Newton plan above computes a reciprocal of the whole divisor. GMP's \code{mu\_div}
+needs only a shorter one: the reciprocal of the divisor's leading $w+1$ limbs, where $w$ is a
+fixed block width, and it produces the quotient $w$ limbs at a time. BigMath's
+\code{NewtonDivision::DivideInBlocks} follows the same plan. \code{BlockWidthFor} chooses $w$
+from a cost model of the products involved.
+
+The path is off by default. The serial macOS Arm64 profile enables it for divisors of at least
+2000 limbs with quotient-to-divisor ratios from 2 to 3 (\code{BIGMATH\_DIV\_BLOCK\_MIN\_B},
+\code{BIGMATH\_DIV\_BLOCK\_MIN\_RATIO}, \code{BIGMATH\_DIV\_BLOCK\_MAX\_RATIO}). Divisors of 1200
+limbs were slower at ratios 1.5 to 3, which is why the floor is there. In paired serial timings
+against the previous build, the time ratio was 0.67--0.77 at ratios 2 to 2.5 and 0.86--0.93 at
+ratio 3, for divisors from 2000 to 25\,000 limbs. Ratio 3.5 was unchanged.
+
+\paragraph{Quotient-only division without the remainder.} When only the quotient is wanted and
+the guard margin allows it, serial builds compute the quotient one limb more precisely,
+multiply by $B$, and drop the lowest limb. This avoids forming the remainder at all.
+
 \section{Short quotients: only the top limbs matter}
 \label{sec:toplimbs}
 
@@ -383,6 +402,18 @@ Since $37\cdot34=1\,258$, the remaining dividend window becomes
 $456-12=444$. The high quotient block is $444\cdot73\bmod100=12$,
 giving the quotient $1\,234$.
 \end{example}
+
+\subsection{Half-length blocks near square shapes}
+\label{sec:halfhensel}
+
+When the quotient is about as long as the odd divisor, the block path above has only one or two
+blocks, and the quadratic schoolbook loop used to run. From 640 limbs in both the odd divisor and
+the quotient bound, BigMath instead uses blocks of $\min(w, \lceil k/2\rceil)$ limbs. Each block
+needs two products, one with a half-length inverse, and one correction product. The correction
+uses only the divisor limbs below the quotient bound, which also trims the existing block path.
+Serial timings on an M1 Max gave time ratios of 0.67 at 1000 by 1000 limbs, 0.75 at 900, 0.83 at
+800 and 0.89 at 700. Larger shapes were unchanged. \code{BIGMATH\_DIVEXACT\_HALF\_BLOCK\_MIN=0}
+turns the path off.
 
 \subsection{Which exact-division path runs}
 

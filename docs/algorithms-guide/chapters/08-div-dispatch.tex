@@ -5,9 +5,9 @@ Division has two size parameters: how long the divisor is ($n_b$ limbs) and how 
 quotient is ($\delta + 1$ limbs, where $\delta = n_a - n_b$). The best method depends on both.
 The rules are in \file{src/algorithms/Division.cpp}. The diagrams use the
 generic thresholds from \file{include/biginteger/build/DispatchThresholds.h}.
-For example, the checked-in Linux x86-64 GCC and macOS Arm64 Clang
-profiles start considering Burnikel--Ziegler at 81 divisor limbs, versus
-96 in the generic build (\cref{sec:platformprofiles}).
+For example, the checked-in Linux x86-64 profiles start considering Burnikel--Ziegler at 81
+divisor limbs and the macOS Arm64 profile at 64, versus 96 in the generic build
+(\cref{sec:platformprofiles}).
 When the dividend is a known multiple of the divisor, \code{DivideExact}
 has its own rules based on the quotient width and the odd divisor
 (\cref{sec:exactdivision}).
@@ -82,6 +82,10 @@ overhead. Above it, Burnikel--Ziegler wins at \emph{every} ratio.
 reused across several blocks, so Newton pays off once the divisor is large enough to make
 its multiplications NTT-sized: from 1536 limbs, or from 768 limbs when there are at least
 three blocks (ratio $\ge 3$) to share the reciprocal's cost. Below that, Burnikel--Ziegler.
+
+On the serial macOS Arm64 profile, divisors from 2000 limbs at ratios 2 to 3 use the blockwise
+division with a partial reciprocal instead (\cref{sec:newton}). It was measured faster than the
+earlier serial dispatch there. The threaded profiles do not use it.
 
 \paragraph{Quotient shorter than the divisor (ratio $< 2$).} Now a full reciprocal of the divisor
 is wasteful: it is computed to produce a quotient that only the divisor's top limbs
