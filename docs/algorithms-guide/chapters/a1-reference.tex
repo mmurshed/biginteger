@@ -42,6 +42,12 @@ macro & default & meaning \\
 \code{BIGMATH\_NTT\_PARALLEL\_MIN} & 2048 & smaller transforms run on the calling thread \\
 \code{BIGMATH\_NTT\_FINALIZE\_PARALLEL\_MIN} & 4096 & carry pass split across threads from this many limbs \\
 \code{BIGMATH\_NTT\_FERMAT\_MIN\_COEFFS} & off & opt-in threshold in product coefficients (\cref{sec:fermatdispatch}) \\
+\code{BIGMATH\_AVX2\_NTT} & on & floating-point transform on AVX2/FMA x86-64 (\cref{sec:avx2dispatch}) \\
+\code{BIGMATH\_AVX2\_NTT\_THRESHOLD} & 200 & shorter operand from this many limbs \\
+\code{BIGMATH\_AVX2\_NTT\_LOPSIDED\_THRESHOLD} & 80 & \ldots when the longer operand is at least twice as long \\
+\code{BIGMATH\_AVX2\_NTT\_SQUARE\_THRESHOLD} & 200 & squares from this size \\
+\code{BIGMATH\_AVX2\_NTT\_THREADED\_MIN} & 2400 & threaded from this many terms \\
+\code{BIGMATH\_NTT\_DIAGNOSTICS} & 0 & per-thread counters of plane and transform use (compiled out at 0) \\
 \bottomrule
 \end{longtable}
 
@@ -61,6 +67,8 @@ macro & default & meaning \\
 \code{BIGMATH\_DC\_DIV\_THRESHOLD} & 64 & Burnikel--Ziegler base case \\
 \code{BIGMATH\_NEWTON\_SCHOOLBOOK\_HEAD} & 32 & short leading Newton blocks use Algorithm D \\
 \code{BIGMATH\_CYCLIC\_NTT\_THRESHOLD} & 1280 & smallest wrap-around (mod $B^L-1$) product inside Newton \\
+\code{BIGMATH\_DIV\_BLOCK\_MIN\_B} & 0 (macOS Arm64 serial: 2000) & blockwise division with a partial reciprocal from this divisor length (\cref{sec:newton}) \\
+\code{BIGMATH\_DIV\_BLOCK\_MIN\_RATIO} / \code{\_MAX\_RATIO} & 2 / 4 (macOS Arm64 serial: 2 / 3) & quotient-to-divisor ratio window for that path \\
 \bottomrule
 \end{longtable}
 
@@ -76,6 +84,7 @@ macro & default & meaning \\
 \code{BIGMATH\_DIVEXACT\_NEWTON\_MIN\_QUOTIENT} & 1024 & exact-quotient bound for full-width lifting \\
 \code{BIGMATH\_DIVEXACT\_BLOCK\_MIN\_DIVISOR} & 128 & minimum odd divisor width for blocks \\
 \code{BIGMATH\_DIVEXACT\_BLOCK\_MIN\_RATIO} & 8 & quotient bound divided by odd divisor width \\
+\code{BIGMATH\_DIVEXACT\_HALF\_BLOCK\_MIN} & 640 & half-length blocks from this odd-divisor and quotient width (\cref{sec:halfhensel}) \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -97,6 +106,8 @@ macro & default & meaning \\
 \code{BIGMATH\_TOSTR\_SCALED\_MAX\_LIMBS} & 96 & scaled formatting maximum for both paths \\
 \code{BIGMATH\_TOSTR\_NEWTON\_MIN\_DIGITS} & 13\,000 & cached reciprocal for print levels from here (1 thread) \\
 \code{BIGMATH\_TOSTR\_NEWTON\_MIN\_DIGITS\_THREADED} & 6\,500 & same, with a multi-thread pool \\
+\code{BIGMATH\_PARSE\_LOW\_ZERO\_COMBINE} & 1 & join through the low zero limbs of $10^d$ (\cref{ch:conv}) \\
+\code{BIGMATH\_TOSTR\_LOW\_ZERO\_SPLIT} & 1 & skip the low zero limbs of $10^d$ in printing splits \\
 \code{BIGMATH\_PARSE\_PARALLEL\_THRESHOLD} & 100\,000 & 8-way parallel parse from here \\
 \code{BIGMATH\_TOSTR\_PARALLEL\_THRESHOLD} & 100\,000 & 8-way parallel print from here \\
 \code{BIGMATH\_USE\_THREADS} & 1 & thread pool on/off \\
@@ -137,7 +148,9 @@ numerator bound (\cref{sec:halfgcd,sec:rationalreconstruction}).
 \label{sec:platformprofiles}
 
 These are the effective values in the current source with 64-bit limbs
-and no command-line threshold overrides. All entries are limb counts.
+and no command-line threshold overrides. All entries are limb counts. The table gives the threaded
+build of each profile: on x86-64, the block selected when \code{\_\_BMI2\_\_} is defined (for example
+with \code{-march=x86-64-v3}), and on macOS Arm64, the threaded block.
 The product floor counts the \emph{sum} of operand lengths. A product
 must also pass the short-operand and area tests in \cref{ch:muldispatch}.
 The square floors apply to the square dispatcher. The BZ floor controls
@@ -145,16 +158,16 @@ when division starts considering Burnikel--Ziegler.
 
 \begin{center}
 \small
-\begin{tabular}{lrrrr}
+\begin{tabular}{lrrrrrr}
 \toprule
-Profile & NTT product & NTT square & Parked square & BZ divisor \\
+Profile & NTT product & NTT square & Parked square & BZ divisor & Newton divisor & Quotient-sized \\
 \midrule
-Generic & 640 & 352 & 608 & 96 \\
-Linux x86-64 GCC & 8\,192 & 4\,096 & 4\,096 & 81 \\
-Linux x86-64 Clang & 8\,192 & 4\,096 & 4\,096 & 96 \\
-macOS Arm64 Clang & 640 & 352 & 512 & 81 \\
-macOS x86-64 Clang & 4\,096 & 768 & 4\,096 & 96 \\
-Windows x86-64 Clang & 4\,096 & 2\,048 & 4\,096 & 96 \\
+Generic & 640 & 352 & 608 & 96 & 1\,536 & 3\,072 \\
+Linux x86-64 GCC & 10\,240 & 8\,192 & 8\,192 & 81 & 4\,096 & 512 \\
+Linux x86-64 Clang & 16\,384 & 8\,192 & 8\,192 & 81 & 4\,096 & 512 \\
+macOS Arm64 Clang & 704 & 416 & 704 & 64 & 1\,408 & 6\,400 \\
+macOS x86-64 Clang & 6\,144 & 3\,072 & 4\,096 & 113 & 3\,585 & 20\,000 \\
+Windows x86-64 Clang & 6\,144 & 4\,096 & 4\,096 & 96 & 20\,480 & 512 \\
 \bottomrule
 \end{tabular}
 \end{center}

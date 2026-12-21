@@ -122,6 +122,16 @@ option & effect \\
 \code{-DBIGMATH\_NTT\_WIDE=0} & use standard CRT residue limits for very large products
                                (\cref{sec:hugeproductdispatch}). \\
 \code{-DBIGMATH\_NEON=0} & disable the ARM vector butterflies. \\
+\code{-DBIGMATH\_X86\_ASM=0}, \code{-DBIGMATH\_ARM64\_ASM=0} & use the flag-chain C++ carry
+                                   chains instead of the inline assembly (\cref{sec:asmcarry}). \\
+\code{-DBIGMATH\_AVX2\_NTT=0} & no floating-point transform on AVX2 and FMA x86-64 builds
+                                (\cref{sec:avx2dispatch}). \\
+\code{-DBIGMATH\_DIVEXACT\_HALF\_BLOCK\_MIN=0}, \code{-DBIGMATH\_PARSE\_LOW\_ZERO\_COMBINE=0},
+\code{-DBIGMATH\_TOSTR\_LOW\_ZERO\_SPLIT=0} & restore the earlier exact-division, parse and
+                                print paths (\cref{sec:exactdivision,ch:conv}). \\
+\code{-DBIGMATH\_NTT\_DIAGNOSTICS=1} & count NTT plane allocations and transforms by length;
+                                printed per case by \code{single\_thread\_bench}. Off by default
+                                and compiled out. \\
 \code{-DBIGMATH\_LIMB\_64=0} & the legacy 32-bit-values-in-64-bit-slots layout; roughly 2$\times$
                               slower; for comparison. \\
 any \code{-DBIGMATH\_*\_THRESHOLD=}$n$ & move a switch point (\cref{app:ref}). \\
@@ -154,6 +164,11 @@ proposal. Use \code{-DBIGMATH\_PLATFORM\_PROFILE=none} for the generic
 reference. See \file{docs/PLATFORM\_TUNING.md} for repeat sweeps and
 holdout validation. Individual command-line threshold macros take
 precedence over the profile, which in turn overrides generic defaults.
+
+Profile headers choose their values by the compiler's \code{\_\_BMI2\_\_} macro and by whether the
+thread pool is compiled in. An x86-64 build with \code{-march=x86-64-v3} takes the BMI2 values,
+which the \file{docs/PLATFORM\_TUNING.md} survey retuned in December; a plain x86-64 build takes
+the other block. Check the header for your target before reading a threshold as the one in use.
 
 \section{Checking correctness after a change}
 
