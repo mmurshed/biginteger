@@ -13,8 +13,8 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import NullLocator
 
 HERE = Path(__file__).resolve().parent
-RESULTS = HERE.parent / "benchmarks" / "2026-12-19-platform-tuning-50547545632.csv"
-RESULTS_V3 = HERE.parent / "benchmarks" / "2026-12-19-platform-tuning-50547547956.csv"
+RESULTS = HERE.parent / "benchmarks" / "2026-12-20-platform-tuning-50691499539.csv"
+RESULTS_V3 = HERE.parent / "benchmarks" / "2026-12-20-platform-tuning-50691501720.csv"
 PLATFORMS = {
     "linux-x86_64-gcc": "Linux x86-64 · GCC",
     "linux-x86_64-clang": "Linux x86-64 · Clang",
