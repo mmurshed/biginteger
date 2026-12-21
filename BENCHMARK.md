@@ -472,7 +472,18 @@ Each job measured 245 combinations of operand size and worker state with 64-bit 
 
 The case plot shows both worker states wherever measured. Each dot is one case, and each diamond is the geometric mean for that platform and panel. The hosted Apple silicon runner is a virtual machine. Its timings varied several-fold between repeated runs, so treat that column as noise. The Apple silicon profile was tuned on an M1 Max. Division near the BZ cutoff is a group of five small sizes, from 146 ÷ 73 to 378 ÷ 189 limbs. On the hosted runners both builds switched between two speeds about 2× apart at these sizes, so three passes are too few to rank them.
 
-With `-march=x86-64-v3` the profiles no longer beat the generic thresholds. Balanced multiplication and squaring are within 5% of the generic build. Division with a short quotient, and division at about a 7:4 ratio, run at 0.48× to 0.60× on Linux and Windows, so those builds are about twice as slow with the profile. The v3 survey proposes different NTT and Newton floors from the shipped v3 headers, and the change in v3 results is consistent with the AVX2 floating-point NTT added in #243, which makes transforms faster on x86-64-v3 than when the profiles were measured. This is a finding about the current profiles, and the table is a measurement. The profiles themselves are unchanged and need a retune and validation before any change.
+The table above measured the x86-64-v3 profiles shipped at `d08fd34`. They no longer beat the generic thresholds: balanced multiplication and squaring are level with the generic build, while division at about a 7:4 ratio and division with a short quotient ran at 0.48× to 0.60× on Linux and Windows. The v3 survey ([50698247028](https://github.com/mmurshed/biginteger/actions/runs/50698247028)) proposed new NTT and Newton floors on every x86-64 target. Each macro that all three sweeps agreed on was applied to the threaded BMI2 block of the four x86-64 headers, and a macro where the sweeps disagreed kept its shipped value. The Windows NTT multiplication floor was reverted to 6144 after a first validation (run [50727312111](https://github.com/mmurshed/biginteger/actions/runs/50727312111)) showed a 0.76× balanced division at 13,000 and 28,000 divisor limbs. The second validation ([50728378726](https://github.com/mmurshed/biginteger/actions/runs/50728378726)) compares the retune with the previous profile on the same runners.
+
+| Case | State | Linux GCC | Linux Clang | macOS Intel | Windows Clang |
+|---|---|---:|---:|---:|---:|
+| Balanced multiply | burst | 0.97× | 0.99× | 1.18× | 0.96× |
+| Square | burst | 0.97× | 1.00× | 1.07× | 0.96× |
+| Balanced division | burst | 1.14× | 1.09× | 1.11× | 0.99× |
+| Skewed division | burst | 1.05× | 1.01× | 1.23× | 0.94× |
+| Division at about a 7:4 operand ratio | burst | 2.10× | 1.89× | 1.05× | 1.34× |
+| Division with a short quotient | burst | 1.91× | 1.72× | 1.07× | 1.11× |
+
+These are geometric means of the retune's speedup over the previous profile; values above 1× favor the retune. The Linux columns are steady across both validation runs. On macOS Intel and Windows the runs disagreed by up to about 40% on individual sizes, and the arm64 control, whose profile did not change, moved up to 1.5× in the same run, so treat those columns as noise. The Linux 7:4 and short-quotient gains put those cases at roughly 1.1–1.2× and 0.8–0.9× of the generic build. Balanced multiplication and squaring stay level with it. Per-case timings are in [the first validation](docs/benchmarks/2026-12-20-platform-validation-50727312111.csv) and [the second](docs/benchmarks/2026-12-20-platform-validation-50728378726.csv); in those files the baseline is the previous profile and the candidate is the retune. The macOS Intel and Windows blocks have no threads guard, so serial BMI2 builds on those targets also use the new values. The validation covers threaded builds only.
 
 ![Geometric-mean speedups for x86-64-v3 builds, for balanced multiplication and squaring in burst and parked states](docs/images/bigmath_platform_tuning_v3.png)
 
@@ -524,9 +535,9 @@ These are the threaded values. Builds with `-DBIGMATH_USE_THREADS=0` have their 
 | macOS Apple silicon | release | 704 | 416 | 704 | 1,408 |
 | macOS Intel | release | 4,096 | 2,048 | 4,096 | 12,288 |
 | Windows x86-64 Clang | release | 4,096 | 3,072 | 4,096 | 20,480 |
-| Linux x86-64 GCC | x86-64-v3 | 10,240 | 6,144 | 6,144 | 20,480 |
-| Linux x86-64 Clang | x86-64-v3 | 10,240 | 6,144 | 6,144 | 20,480 |
-| macOS Intel | x86-64-v3 | 6,144 | 3,072 | 4,096 | 20,480 |
+| Linux x86-64 GCC | x86-64-v3 | 10,240 | 8,192 | 8,192 | 4,096 |
+| Linux x86-64 Clang | x86-64-v3 | 16,384 | 8,192 | 8,192 | 4,096 |
+| macOS Intel | x86-64-v3 | 6,144 | 3,072 | 4,096 | 3,585 |
 | Windows x86-64 Clang | x86-64-v3 | 6,144 | 4,096 | 4,096 | 20,480 |
 
 The multiplication dispatcher also checks the shorter operand, the product of the operand lengths, and worker-pool state. [Dispatch thresholds](include/biginteger/build/DispatchThresholds.h) · [Profile headers](include/biginteger/build/platform/)
